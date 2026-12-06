@@ -3,7 +3,7 @@
 const SaldoModel = (() => {
   const months = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
   const shortMonths = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
-  const colors = ['#b7f48b', '#6be1c1', '#8b9dff', '#b797f5', '#f5c580', '#f78ba6', '#70bdec', '#a3adbc'];
+  const colors = ['#e4e4e4', '#777777', '#b7b7b7', '#545454', '#a0a0a0', '#c9c9c9', '#626262', '#8a8a8a'];
   const moneyFormat = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
   const decimalFormat = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
   const pad = value => String(value).padStart(2, '0');

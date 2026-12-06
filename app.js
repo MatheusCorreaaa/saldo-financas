@@ -1,28 +1,10 @@
 'use strict';
 
 const M = SaldoModel;
-const storageKey = 'saldo-financas.v1';
+const legacyStorageKey = 'saldo-financas.v1';
+const legacyImportKey = 'saldo-financas.v1.imported';
+let account;
 let data;
-let storageWarning = '';
-try {
-  const saved = localStorage.getItem(storageKey);
-  if (saved) {
-    const previous = JSON.parse(saved);
-    data = M.removeDemoData(previous);
-    if (data !== previous) {
-      try {
-        localStorage.setItem(storageKey, JSON.stringify(data));
-      } catch {
-        storageWarning = 'O navegador não conseguiu salvar a remoção dos exemplos.';
-      }
-    }
-  } else {
-    data = M.initialData();
-  }
-} catch {
-  data = M.initialData();
-  storageWarning = 'Não foi possível carregar os dados salvos neste navegador.';
-}
 const nav = [
   ['dashboard', 'Visão geral', 'grid'],
   ['lancamentos', 'Lançamentos', 'arrows'],
@@ -37,9 +19,11 @@ let filters = { search: '', type: '', status: '', category: '' };
 let activeForm;
 let toastTimer;
 let mobileOpen = false;
+let sidebarCompact = false;
+const searchKeys = /mac/i.test(navigator.platform) ? ['⌘', 'K'] : ['Ctrl', 'K'];
+const chartResize = new ResizeObserver(entries => entries.forEach(({ target }) => drawMonthlyChart(target)));
 
 const icons = {
-  logo: '<path d="M5 18v-5m5 5V9m5 9v-7m5 7V5"/>',
   grid: '<rect x="3" y="3" width="7" height="7" rx="1.4"/><rect x="14" y="3" width="7" height="7" rx="1.4"/><rect x="3" y="14" width="7" height="7" rx="1.4"/><rect x="14" y="14" width="7" height="7" rx="1.4"/>',
   arrows: '<path d="M7 3v16m-4-4 4 4 4-4m6 6V5m-4 4 4-4 4 4"/>',
   target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
@@ -67,13 +51,20 @@ const icons = {
   tag: '<path d="M3 12V5a2 2 0 0 1 2-2h7l8 8a2 2 0 0 1 0 3l-6 6a2 2 0 0 1-3 0zM8 8h.01"/>',
   list: '<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',
   credit: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h4"/>',
-  layers: '<path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/>'
+  layers: '<path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/>',
+  logout: '<path d="M10 17l5-5-5-5m5 5H3m11-8h5a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-5"/>',
+  sidebar: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/>'
 };
 const icon = (name, className = '') => `<svg class="icon ${className}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name] ?? ''}</svg>`;
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 const $ = selector => document.querySelector(selector);
 const main = $('#main');
 const dialog = $('#dialog');
+const searchDialog = $('#panel-search');
+const searchInput = $('#panel-search-input');
+const searchResults = $('#panel-search-results');
+const shell = $('.shell');
+const skip = $('.skip');
 const button = (label, symbol, attrs, style = '') => `<button type="button" class="button ${style}" ${attrs}>${symbol ? icon(symbol) : ''}<span>${label}</span></button>`;
 const iconButton = (label, symbol, attrs) => `<button type="button" class="icon-button" aria-label="${label}" title="${label}" ${attrs}>${icon(symbol)}</button>`;
 const options = (items, selected) => items.map(item => {
@@ -84,6 +75,7 @@ const empty = (heading, detail, symbol = 'list') => `<div class="empty"><span cl
 const statusTag = (status) => `<span class="status ${status === 'Pago' ? 'paid' : status === 'Agendado' ? 'scheduled' : ''}">${esc(status)}</span>`;
 const currencyInputValue = amount => amount == null ? '' : (amount / 100).toFixed(2).replace('.', ',');
 const money = M.money;
+const brandMark = '<img class="personal-mark" src="marca-matheus.png" alt="" width="46" height="40">';
 const getRoute = () => nav.some(([id]) => id === location.hash.slice(1)) ? location.hash.slice(1) : 'dashboard';
 const periodTransactions = (selected = period) => data.transactions.filter(item => M.matchesPeriod(item, selected));
 
@@ -94,19 +86,31 @@ function toast(message) {
   target.hidden = false;
   toastTimer = setTimeout(() => { target.hidden = true; }, 4500);
 }
-function update(next, message) {
+async function update(next, message, onSaved) {
+  const current = account;
+  if (!current || current.saving) return;
+  const originForm = dialog.open ? dialog.querySelector('form') : null;
+  const originIsOpen = () => originForm && dialog.open && dialog.contains(originForm);
+  current.saving = true;
   try {
-    localStorage.setItem(storageKey, JSON.stringify(next));
-  } catch {
-    toast('O navegador não conseguiu salvar os dados. Verifique o armazenamento disponível.');
-    return false;
+    current.version = await current.store.save(current.user.id, current.version, next);
+  } catch (error) {
+    if (account !== current) return;
+    const feedback = error?.code === 'conflict'
+      ? 'Os dados mudaram em outra aba ou dispositivo. Atualize o painel antes de tentar salvar de novo.'
+      : 'Não foi possível salvar. Verifique sua conexão e tente novamente.';
+    if (originIsOpen()) return feedback;
+    toast(feedback);
+    return;
+  } finally {
+    current.saving = false;
   }
+  if (account !== current) return;
   data = next;
-  storageWarning = '';
-  if (dialog.open) dialog.close();
+  onSaved?.();
+  if (originIsOpen()) dialog.close();
   render();
   toast(message);
-  return true;
 }
 function go(page) {
   const hash = '#' + page;
@@ -119,25 +123,43 @@ function go(page) {
   }
 }
 function render(jump = false) {
+  if (!account) return;
   const previousRoute = route;
   route = getRoute();
   if (jump) mobileOpen = false;
+  shell.classList.toggle('sidebar-compact', sidebarCompact);
   $('#sidebar').classList.toggle('sidebar-open', mobileOpen);
   $('#sidebar').innerHTML = `
-    <a href="#dashboard" class="brand" aria-label="Saldo, visão geral">
-      <span class="brand-mark">${icon('logo')}</span>
-      <span><strong>Saldo<span>.</span></strong><small>Finanças pessoais</small></span>
-    </a>
-    <nav aria-label="Navegação principal">
+    <div class="sidebar-header">
+      <a href="#dashboard" class="brand" aria-label="Saldo, visão geral">
+        ${brandMark}<span><strong>Saldo<span>.</span></strong><small>Finanças pessoais</small></span>
+      </a>
+      ${iconButton(sidebarCompact ? 'Expandir menu lateral' : 'Recolher menu lateral', 'sidebar',
+        `data-action="sidebar-toggle" aria-expanded="${!sidebarCompact}" aria-controls="sidebar-nav"`)}
+    </div>
+    <button class="sidebar-search" type="button" data-action="open-panel-search" aria-label="Buscar no Saldo"
+      aria-haspopup="dialog" aria-controls="panel-search" aria-keyshortcuts="Control+K Meta+K" title="Buscar no Saldo">
+      ${icon('search')}<span class="sidebar-search-label">Buscar…</span>
+      <span class="sidebar-search-keys" aria-hidden="true">${searchKeys.map(key => `<kbd>${key}</kbd>`).join('')}</span>
+    </button>
+    <nav id="sidebar-nav" aria-label="Navegação principal">
       <p class="nav-caption">Menu principal</p>
-      ${nav.map(([id, label, symbol]) => `<a href="#${id}" class="nav-link${route === id ? ' active' : ''}"${route === id ? ' aria-current="page"' : ''}>${icon(symbol)}<span>${label}</span></a>`).join('')}
+      ${nav.map(([id, label, symbol]) => `<a href="#${id}" title="${label}" class="nav-link${route === id ? ' active' : ''}"${route === id ? ' aria-current="page"' : ''}>${icon(symbol)}<span>${label}</span></a>`).join('')}
     </nav>`;
   $('#topbar').innerHTML = `<div class="breadcrumb">
-    ${iconButton('Abrir menu', mobileOpen ? 'close' : 'menu', `data-action="mobile" aria-expanded="${mobileOpen}" aria-controls="sidebar"`)}
+    ${iconButton(mobileOpen ? 'Fechar menu' : 'Abrir menu', mobileOpen ? 'close' : 'menu', `data-action="mobile" aria-expanded="${mobileOpen}" aria-controls="sidebar"`)}
+    <a class="mobile-brand" href="#dashboard" aria-label="Saldo, visão geral">${brandMark}</a>
     <span>Finanças pessoais</span>${icon('chevron')}<strong>${nav.find(([id]) => id === route)[1]}</strong>
-    </div><span class="top-local"><i></i> Armazenamento local</span>`;
+    </div><div class="top-account">${iconButton('Buscar no Saldo', 'search', 'data-action="open-panel-search" aria-haspopup="dialog" aria-controls="panel-search" aria-keyshortcuts="Control+K Meta+K"')}<span class="account-email" title="${esc(account.user.email)}">${esc(account.user.email)}</span>
+    ${button('Sair', 'logout', 'data-action="signout"')}</div>`;
   const screens = { dashboard, lancamentos, orcamento, recorrentes, configuracoes };
-  main.innerHTML = (storageWarning ? `<p class="notice warning">${icon('alert')}${storageWarning}</p>` : '') + screens[route]();
+  chartResize.disconnect();
+  main.innerHTML = screens[route]();
+  const chart = main.querySelector('.chart-canvas');
+  if (chart) {
+    drawMonthlyChart(chart);
+    chartResize.observe(chart);
+  }
   if (jump || (previousRoute && previousRoute !== route)) {
     window.scrollTo(0, 0);
     main.focus({ preventScroll: true });
@@ -191,17 +213,18 @@ function yearChart() {
   return `<section class="panel evolution">
     ${panelHeading('Evolução mensal', 'Comparativo de receitas e despesas em ' + period.year,
       '<span class="chart-year">' + period.year + '</span>')}
-    <div class="legend chart-legend"><span><i class="dot income-dot"></i> Receitas</span><span><i class="dot expense-dot"></i> Despesas</span></div>
+    <div class="legend chart-legend"><span><i class="line-key income-dot"></i> Receitas</span><span><i class="line-key expense-dot"></i> Despesas</span></div>
     <div class="chart-wrap">
       <div class="chart-axis" aria-hidden="true">${[4, 3, 2, 1, 0].map(n => `<span>${axisText(step * n)}</span>`).join('')}</div>
       <div class="chart-stage">
         <div class="chart-grid" aria-hidden="true"></div>
+        <canvas class="chart-canvas" aria-hidden="true" data-chart="${esc(JSON.stringify({ max, series }))}"></canvas>
         <div class="chart-columns">
           ${series.map((item, i) => {
             const label = M.months[i] + ' · Receitas ' + money(item.income) + ' · Despesas ' + money(item.expense);
             return `<button type="button" class="chart-month${period.month === i + 1 ? ' selected' : ''}" data-action="select-month" data-month="${i + 1}" aria-pressed="${period.month === i + 1}" aria-label="${esc(label)}">
               <span class="month-tooltip" aria-hidden="true"><strong>${M.months[i]}</strong><span>Receitas ${money(item.income)}</span><span>Despesas ${money(item.expense)}</span></span>
-              <span class="bar-pair" aria-hidden="true"><i class="bar income-bar" style="--h:${item.income / max * 100}%"></i><i class="bar expense-bar" style="--h:${item.expense / max * 100}%"></i></span>
+              <span class="chart-plot-hit" aria-hidden="true" style="--income-y:${100 - item.income / max * 100}%"><i></i></span>
               <span class="month-label" aria-hidden="true">${M.shortMonths[i]}</span>
             </button>`;
           }).join('')}
@@ -209,6 +232,46 @@ function yearChart() {
       </div>
     </div>
   </section>`;
+}
+
+function drawMonthlyChart(canvas) {
+  const { width, height } = canvas.getBoundingClientRect();
+  if (!width || !height) return;
+
+  const scale = window.devicePixelRatio || 1;
+  canvas.width = Math.round(width * scale);
+  canvas.height = Math.round(height * scale);
+  const ctx = canvas.getContext('2d');
+  ctx.scale(scale, scale);
+  const { max, series } = JSON.parse(canvas.dataset.chart);
+  const points = key => series.map((month, i) => [(i + 0.5) * width / series.length, height * (1 - month[key] / max)]);
+  const trace = coordinates => {
+    ctx.beginPath();
+    ctx.moveTo(...coordinates[0]);
+    for (const point of coordinates.slice(1)) ctx.lineTo(...point);
+  };
+
+  const revenue = points('income');
+  trace(revenue);
+  ctx.lineTo(revenue.at(-1)[0], height);
+  ctx.lineTo(revenue[0][0], height);
+  ctx.closePath();
+  const fill = ctx.createLinearGradient(0, 0, 0, height);
+  fill.addColorStop(0, '#dedede42');
+  fill.addColorStop(0.82, '#dedede05');
+  ctx.fillStyle = fill;
+  ctx.fill();
+
+  trace(revenue);
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 1.75;
+  ctx.strokeStyle = '#dedede';
+  ctx.stroke();
+
+  trace(points('expense'));
+  ctx.strokeStyle = '#929292';
+  ctx.setLineDash([5, 4]);
+  ctx.stroke();
 }
 function donutChart(records, amount) {
   const slices = M.breakdown(records);
@@ -276,7 +339,7 @@ function dashboard() {
     ${card('Saldo líquido', money(balance), 'wallet', balance < 0 ? 'negative' : 'positive', comparison(balance, baseline.balance), 'Entradas menos saídas', true)}
     ${card('Taxa de poupança', rate == null ? '—' : M.percent(rate), 'percent', 'violet', comparison(rate, baseline.rate, true), rate == null ? 'Sem receitas pagas' : 'Percentual da receita guardado')}
     </div>
-    <div class="dashboard-grid charts-row">${yearChart()}${donutChart(records, expense)}</div>
+    <div class="charts-row">${yearChart()}</div>
     <div class="dashboard-grid lower-row">
       <section class="panel budget-panel">
         ${panelHeading('Orçado vs. realizado', period.month ? 'Despesas pagas em relação aos tetos mensais' : 'Despesas pagas em relação a 12 tetos mensais', '<a class="text-link" href="#orcamento">Ver orçamento</a>')}
@@ -285,8 +348,9 @@ function dashboard() {
           empty('Nenhum orçamento definido', 'Configure um limite mensal por categoria.', 'target')}
         ${goalSummary(balance, true)}
       </section>
-      ${recentPanel(records)}
-    </div>`;
+      ${donutChart(records, expense)}
+    </div>
+    ${recentPanel(records)}`;
 }
 
 function lancamentos() {
@@ -416,14 +480,44 @@ const settingLinks = {
   methods: [['transactions', 'method'], ['recurring', 'method']]
 };
 function configuracoes() {
-  return heading('Configurações', 'Personalize as opções dos formulários e gerencie os dados deste navegador.') +
+  return heading('Configurações', 'Personalize as opções dos formulários da sua conta.') +
     `<div class="settings-grid">${lists.map(([key, label, singular, symbol]) => `<section class="panel setting-panel">
       ${panelHeading(label, '', button('Adicionar', 'plus', `data-action="edit-setting" data-list="${key}"`))}
       <div class="settings-list">${data.settings[key].length ? data.settings[key].map(item => `<div class="setting-row"><span>${icon(symbol)}${esc(item)}</span>
         <div class="row-actions">${iconButton('Editar ' + singular.toLowerCase(), 'pencil', `data-action="edit-setting" data-list="${key}" data-id="${esc(item)}"`)}${iconButton('Excluir ' + singular.toLowerCase(), 'trash', `data-action="delete-setting" data-list="${key}" data-id="${esc(item)}"`)}</div></div>`).join('') :
       '<p class="muted">Nenhuma opção cadastrada.</p>'}</div>
       </section>`).join('')}</div>
-      <section class="panel storage-panel">${panelHeading('Armazenamento local', 'Seus lançamentos e ajustes ficam salvos neste navegador.')}</section>`;
+      <section class="panel storage-panel">${panelHeading('Minha conta', 'Seus lançamentos e ajustes ficam salvos na sua conta.')}
+      ${account.version === null && legacyData() ? button('Importar dados deste navegador', 'database', 'data-action="import-legacy"') : ''}</section>`;
+}
+
+function legacyData() {
+  try {
+    if (localStorage.getItem(legacyImportKey)) return null;
+    const previous = JSON.parse(localStorage.getItem(legacyStorageKey));
+    if (!previous) return null;
+    const saved = M.removeDemoData(previous);
+    const defaults = M.initialData();
+    const settings = Object.keys(defaults.settings);
+    if (!settings.every(key => Array.isArray(saved.settings?.[key]))) return null;
+    const changedSettings = settings.some(key => JSON.stringify(saved.settings[key]) !== JSON.stringify(defaults.settings[key]));
+    return saved.transactions.length || saved.budgets.length || saved.recurring.length || saved.goal || changedSettings ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
+function importLegacy() {
+  const saved = account.version === null && legacyData();
+  if (!saved) return;
+  openDialog({
+    title: 'Importar dados do navegador?',
+    description: 'Os lançamentos e ajustes deste navegador serão copiados para a conta ' + esc(account.user.email) + '. Continue se estes dados forem seus.',
+    submitLabel: 'Importar dados',
+    submit: () => update(saved, 'Dados importados para a sua conta.', () => {
+      try { localStorage.setItem(legacyImportKey, 'true'); } catch { /* The original data stays in the browser. */ }
+    })
+  });
 }
 
 function field(label, name, value = '', opts = {}) {
@@ -476,12 +570,12 @@ function transactionForm(item) {
       if (!values.description.trim() || !amount) return 'Digite uma descrição e um valor maior que zero.';
       const nextItem = { ...item, ...values, description: values.description.trim(), amount, id: item?.id ?? M.uid() };
       const transactions = item ? data.transactions.map(entry => entry.id === item.id ? nextItem : entry) : [...data.transactions, nextItem];
-      const oldPeriod = period;
-      if (!M.matchesPeriod(nextItem, period)) {
-        const [year, month] = nextItem.date.split('-').map(Number);
-        period = { year, month };
-      }
-      if (!update({ ...data, transactions }, item ? 'Lançamento atualizado.' : 'Lançamento registrado.')) period = oldPeriod;
+      return update({ ...data, transactions }, item ? 'Lançamento atualizado.' : 'Lançamento registrado.', () => {
+        if (!M.matchesPeriod(nextItem, period)) {
+          const [year, month] = nextItem.date.split('-').map(Number);
+          period = { year, month };
+        }
+      });
     }
   });
 }
@@ -499,7 +593,7 @@ function budgetForm(item) {
       if (!amount) return 'Digite um limite mensal maior que zero.';
       const budget = { id: item?.id ?? M.uid(), category: values.category, amount };
       const budgets = item ? data.budgets.map(entry => entry.id === item.id ? budget : entry) : [...data.budgets, budget];
-      update({ ...data, budgets }, 'Limite mensal salvo.');
+      return update({ ...data, budgets }, 'Limite mensal salvo.');
     }
   });
 }
@@ -510,7 +604,7 @@ function goalForm() {
     submit(values) {
       const amount = M.toCents(values.amount);
       if (!amount) return 'Digite um valor maior que zero.';
-      update({ ...data, goal: { amount } }, 'Meta salva.');
+      return update({ ...data, goal: { amount } }, 'Meta salva.');
     }
   });
 }
@@ -544,7 +638,7 @@ function recurringForm(item) {
       if (first > total) return 'A parcela inicial precisa ser menor ou igual ao total de parcelas.';
       const record = { ...values, id: item?.id ?? M.uid(), description: values.description.trim(), day: Number(values.day), amount, first, total };
       const recurring = item ? data.recurring.map(entry => entry.id === item.id ? record : entry) : [...data.recurring, record];
-      update({ ...data, recurring }, item ? 'Recorrência atualizada.' : 'Recorrência cadastrada.');
+      return update({ ...data, recurring }, item ? 'Recorrência atualizada.' : 'Recorrência cadastrada.');
     }
   });
   syncInstallments();
@@ -571,9 +665,10 @@ function settingForm(key, previous) {
         for (const [list, fieldName] of settingLinks[key]) {
           next[list] = data[list].map(item => item[fieldName] === previous ? { ...item, [fieldName]: name } : item);
         }
-        if (key === 'categories' && filters.category === previous) filters.category = name;
       }
-      update(next, 'Configuração salva.');
+      return update(next, 'Configuração salva.', () => {
+        if (key === 'categories' && filters.category === previous) filters.category = name;
+      });
     }
   });
 }
@@ -595,10 +690,9 @@ function deleteSetting(key, value) {
     return;
   }
   openDialog({ title: 'Excluir opção', description: 'Remover “' + esc(value) + '” das configurações?', submitLabel: 'Excluir', danger: true,
-    submit: () => {
+    submit: () => update({ ...data, settings: { ...data.settings, [key]: data.settings[key].filter(item => item !== value) } }, 'Opção excluída.', () => {
       if (key === 'categories' && filters.category === value) filters.category = '';
-      update({ ...data, settings: { ...data.settings, [key]: data.settings[key].filter(item => item !== value) } }, 'Opção excluída.');
-    } });
+    }) });
 }
 function generate() {
   const transactions = [...data.transactions];
@@ -613,7 +707,79 @@ function generate() {
   else toast('Todos os pagamentos do período já estão no extrato.');
 }
 
-document.addEventListener('click', event => {
+const normalizeSearch = value => value.toLocaleLowerCase('pt-BR').normalize('NFD').replace(/\p{Diacritic}/gu, '');
+
+function renderSearchResults() {
+  const terms = normalizeSearch(searchInput.value.trim()).split(/\s+/).filter(Boolean);
+  const matches = value => {
+    const text = normalizeSearch(value);
+    return terms.every(term => text.includes(term));
+  };
+  const pages = nav.filter(([, label]) => matches(label));
+  const transactions = terms.length ? data.transactions
+    .filter(item => matches(`${item.description} ${item.category} ${item.type}`))
+    .sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6) : [];
+  const section = (heading, rows) => rows ? `<section class="quick-search-group"><h3>${heading}</h3>${rows}</section>` : '';
+  searchResults.innerHTML = section('Páginas', pages.map(([id, label, symbol]) => `
+    <button type="button" class="quick-search-result" data-search-page="${id}">${icon(symbol)}<span>${label}</span>${icon('chevron')}</button>`).join('')) +
+    section('Lançamentos', transactions.map(item => `
+    <button type="button" class="quick-search-result" data-search-transaction="${esc(item.id)}">
+      ${icon(item.type === 'Receita' ? 'in' : 'out')}
+      <span><strong>${esc(item.description)}</strong><small>${esc(item.category)} · ${M.dateLabel(item.date)}</small></span>
+      <span class="quick-search-amount">${money(item.amount)}</span>
+    </button>`).join(''));
+
+  const count = pages.length + transactions.length;
+  $('#panel-search-status').textContent = count === 1 ? '1 resultado exibido.' : `${count} resultados exibidos.`;
+  if (!count) searchResults.innerHTML = '<p class="quick-search-empty">Nenhum resultado encontrado.</p>';
+}
+
+function openPanelSearch() {
+  if (searchDialog.open || dialog.open) return;
+  searchInput.value = '';
+  renderSearchResults();
+  searchDialog.showModal();
+  searchInput.focus();
+}
+
+function openSearchResult(result) {
+  searchDialog.close();
+  if (result.dataset.searchPage) {
+    go(result.dataset.searchPage);
+    return;
+  }
+  const item = data.transactions.find(transaction => transaction.id === result.dataset.searchTransaction);
+  if (!item) return;
+  const [year, month] = item.date.split('-').map(Number);
+  period = { year, month };
+  if (route === 'lancamentos') render(true);
+  else go('lancamentos');
+  transactionForm(item);
+}
+
+searchInput.addEventListener('input', renderSearchResults);
+searchDialog.addEventListener('click', event => {
+  if (event.target.closest('.quick-search-close')) searchDialog.close();
+  const result = event.target.closest('.quick-search-result');
+  if (result) openSearchResult(result);
+});
+searchDialog.addEventListener('keydown', event => {
+  const results = [...searchResults.querySelectorAll('.quick-search-result')];
+  if (event.key === 'Enter' && event.target === searchInput && results.length) {
+    event.preventDefault();
+    openSearchResult(results[0]);
+  }
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+  const focusable = [searchInput, ...results];
+  const current = focusable.indexOf(event.target);
+  if (current < 0 || !results.length) return;
+  event.preventDefault();
+  const direction = event.key === 'ArrowDown' ? 1 : -1;
+  focusable[(current + direction + focusable.length) % focusable.length].focus();
+});
+
+document.addEventListener('click', async event => {
+  if (!account) return;
   const link = event.target.closest('a[href^="#"]:not(.skip)');
   if (link && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
     event.preventDefault();
@@ -628,6 +794,17 @@ document.addEventListener('click', event => {
   const { action, id, list } = target.dataset;
   const find = key => data[key].find(item => item.id === id);
   switch (action) {
+    case 'open-panel-search': openPanelSearch(); break;
+    case 'sidebar-toggle':
+      sidebarCompact = !sidebarCompact;
+      render();
+      $('#sidebar [data-action="sidebar-toggle"]').focus();
+      break;
+    case 'signout':
+      target.disabled = true;
+      try { await SaldoAuth.signOut(); } catch { if (account) toast('Não foi possível sair. Tente novamente.'); }
+      target.disabled = false;
+      break;
     case 'mobile':
       mobileOpen = !mobileOpen;
       render();
@@ -655,7 +832,8 @@ document.addEventListener('click', event => {
     case 'delete-setting': deleteSetting(list, id); break;
     case 'delete': confirmDelete(list, id); break;
     case 'generate': generate(); break;
-    case 'close': dialog.close(); break;
+    case 'close': if (!account.saving) dialog.close(); break;
+    case 'import-legacy': importLegacy(); break;
     case 'pay': {
       const transactions = data.transactions.map(item => item.id === id ? { ...item, status: 'Pago' } : item);
       update({ ...data, transactions }, 'Lançamento marcado como pago.');
@@ -677,7 +855,12 @@ document.addEventListener('change', event => {
   if (event.target.name === 'kind') syncInstallments();
 });
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape') {
+  if (account && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && !dialog.open) {
+    event.preventDefault();
+    openPanelSearch();
+    return;
+  }
+  if (event.key === 'Escape' && !searchDialog.open && !dialog.open) {
     const selector = $('.period-control[open]');
     if (selector) {
       selector.removeAttribute('open');
@@ -685,22 +868,49 @@ document.addEventListener('keydown', event => {
     }
   }
 });
-dialog.addEventListener('submit', event => {
-  event.preventDefault();
-  const status = dialog.querySelector('.form-error');
-  const message = activeForm(Object.fromEntries(new FormData(event.target)));
-  status.hidden = typeof message !== 'string';
-  status.textContent = typeof message === 'string' ? message : '';
+dialog.addEventListener('cancel', event => {
+  if (account?.saving) event.preventDefault();
 });
-window.addEventListener('popstate', () => render(true));
-window.addEventListener('storage', event => {
-  if (event.key !== storageKey || !event.newValue) return;
+dialog.addEventListener('submit', async event => {
+  event.preventDefault();
+  if (!account || account.saving) return;
+  const form = event.target;
+  const status = form.querySelector('.form-error');
+  const submit = form.querySelector('button[type="submit"]');
+  submit.disabled = true;
+  form.setAttribute('aria-busy', 'true');
   try {
-    data = M.removeDemoData(JSON.parse(event.newValue));
-    storageWarning = '';
-    if (!dialog.open) render();
-  } catch {
-    storageWarning = 'Não foi possível carregar os dados salvos neste navegador.';
+    const feedback = await activeForm(Object.fromEntries(new FormData(form)));
+    status.hidden = typeof feedback !== 'string';
+    status.textContent = typeof feedback === 'string' ? feedback : '';
+  } finally {
+    submit.disabled = false;
+    form.removeAttribute('aria-busy');
   }
 });
-render();
+window.addEventListener('popstate', () => render(true));
+SaldoAuth.start({
+  onReady(user, store, saved) {
+    data = saved ? M.removeDemoData(saved.payload) : M.initialData();
+    account = { user, store, version: saved?.version ?? null, saving: false };
+    shell.hidden = skip.hidden = false;
+    render(true);
+  },
+  onClear() {
+    chartResize.disconnect();
+    if (account && location.hash) history.replaceState(null, '', location.pathname + location.search);
+    account = data = activeForm = route = undefined;
+    period = { year: currentYear, month: currentMonth };
+    filters = { search: '', type: '', status: '', category: '' };
+    mobileOpen = false;
+    shell.hidden = skip.hidden = true;
+    if (searchDialog.open) searchDialog.close();
+    searchInput.value = '';
+    searchResults.replaceChildren();
+    $('#panel-search-status').textContent = '';
+    if (dialog.open) dialog.close();
+    for (const element of [main, dialog, $('#sidebar'), $('#topbar'), $('#toast')]) element.replaceChildren();
+    $('#toast').hidden = true;
+    clearTimeout(toastTimer);
+  }
+});
