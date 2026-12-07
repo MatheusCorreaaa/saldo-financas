@@ -4,7 +4,7 @@ const SaldoAuth = (() => {
   const access = document.querySelector('#access');
   const panel = document.querySelector('#access-panel');
   const modes = {
-    login: { title: 'Entrar no Saldo', description: 'Acesse sua conta para ver suas finanças.', action: 'Entrar' },
+    login: { title: 'Entrar no Accounts', description: 'Acesse sua conta para ver suas finanças.', action: 'Entrar' },
     signup: { title: 'Criar sua conta', description: 'Use seu e-mail e escolha uma senha para começar.', action: 'Criar conta' },
     recovery: { title: 'Recuperar acesso', description: 'Enviaremos um link para você redefinir a senha.', action: 'Enviar link' },
     reset: { title: 'Definir nova senha', description: 'Escolha uma nova senha para a sua conta.', action: 'Salvar nova senha' }

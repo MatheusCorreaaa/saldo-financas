@@ -1,4 +1,4 @@
-# Saldo
+# Accounts
 
 Site de finanças pessoais em português. O acesso usa uma conta com e-mail e senha. Os lançamentos, orçamentos, metas, recorrências e configurações ficam vinculados à conta no Supabase.
 
@@ -16,7 +16,7 @@ Acesse [http://localhost:3000](http://localhost:3000). O site usa HTML, CSS e Ja
 
 ## Configurar o Supabase
 
-1. Aplique a migração em `supabase/migrations` no projeto do Saldo.
+1. Aplique a migração em `supabase/migrations` no projeto Supabase do Accounts.
 2. Em `supabase-config.js`, informe a URL do projeto e a chave pública `sb_publishable_…`. Use apenas uma chave pública no navegador.
 3. Nas configurações de autenticação, defina a URL do site e permita os endereços usados para confirmação de cadastro e recuperação de senha. Mantenha `http://localhost:3000/` autorizado durante o desenvolvimento.
 4. Configure SMTP próprio para enviar os e-mails de cadastro e recuperação aos usuários do app. O [serviço de e-mail padrão do Supabase](https://supabase.com/docs/guides/auth/auth-smtp) é destinado a testes com membros da organização.

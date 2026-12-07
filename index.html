@@ -6,24 +6,24 @@
   <meta name="color-scheme" content="dark">
   <meta name="referrer" content="no-referrer">
   <meta name="description" content="Controle suas receitas, despesas, orçamentos e assinaturas.">
-  <title>Saldo | Finanças pessoais</title>
+  <title>Accounts | Finanças pessoais</title>
   <link rel="icon" href="marca-matheus.png" type="image/png">
   <link rel="stylesheet" href="styles.css?v=3">
-  <link rel="stylesheet" href="grafite.css?v=1">
+  <link rel="stylesheet" href="grafite.css?v=2">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.102.0/dist/umd/supabase.js" integrity="sha384-poKfwTwdwtKSNytBl3naRZbL6oWsW0sXebHBBcIdv25HCh9elYfWO0B7QjfL8yZq" crossorigin="anonymous" defer></script>
   <script src="supabase-config.js?v=3" defer></script>
   <script src="finance.js?v=3" defer></script>
   <script src="account-store.js?v=3" defer></script>
-  <script src="auth.js?v=3" defer></script>
-  <script src="app.js?v=4" defer></script>
+  <script src="auth.js?v=4" defer></script>
+  <script src="app.js?v=5" defer></script>
 </head>
 <body>
-  <main id="access" class="access" aria-label="Acesso ao Saldo">
+  <main id="access" class="access" aria-label="Acesso ao Accounts">
     <div class="access-layout">
       <div class="access-brand">
         <div class="brand">
           <img class="personal-mark" src="marca-matheus.png" alt="" width="46" height="40">
-          <span><strong>Saldo<span>.</span></strong><small>Finanças pessoais</small></span>
+          <span><strong>Accounts</strong><small>Finanças pessoais</small></span>
         </div>
         <div class="access-intro">
           <p>Seu dinheiro, com mais clareza.</p>
@@ -34,8 +34,8 @@
         </div>
       </div>
       <section id="access-panel" class="access-panel">
-        <p role="status">Carregando o Saldo…</p>
-        <noscript>Ative o JavaScript para usar o Saldo.</noscript>
+        <p role="status">Carregando o Accounts…</p>
+        <noscript>Ative o JavaScript para usar o Accounts.</noscript>
       </section>
     </div>
   </main>
@@ -50,7 +50,7 @@
   <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
   <dialog id="panel-search" aria-labelledby="panel-search-title">
     <div class="quick-search-header">
-      <h2 id="panel-search-title">Buscar no Saldo</h2>
+      <h2 id="panel-search-title">Buscar no Accounts</h2>
       <button class="quick-search-close" type="button" aria-label="Fechar busca">Esc</button>
     </div>
     <div class="quick-search-field">

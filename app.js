@@ -75,7 +75,7 @@ const empty = (heading, detail, symbol = 'list') => `<div class="empty"><span cl
 const statusTag = (status) => `<span class="status ${status === 'Pago' ? 'paid' : status === 'Agendado' ? 'scheduled' : ''}">${esc(status)}</span>`;
 const currencyInputValue = amount => amount == null ? '' : (amount / 100).toFixed(2).replace('.', ',');
 const money = M.money;
-const brandMark = '<img class="personal-mark" src="marca-matheus.png" alt="" width="46" height="40">';
+const brandMark = '<img class="personal-mark" src="marca-matheus.png" alt="" width="32" height="28">';
 const getRoute = () => nav.some(([id]) => id === location.hash.slice(1)) ? location.hash.slice(1) : 'dashboard';
 const periodTransactions = (selected = period) => data.transactions.filter(item => M.matchesPeriod(item, selected));
 
@@ -131,14 +131,12 @@ function render(jump = false) {
   $('#sidebar').classList.toggle('sidebar-open', mobileOpen);
   $('#sidebar').innerHTML = `
     <div class="sidebar-header">
-      <a href="#dashboard" class="brand" aria-label="Saldo, visão geral">
-        ${brandMark}<span><strong>Saldo<span>.</span></strong><small>Finanças pessoais</small></span>
-      </a>
+      <a href="#dashboard" class="sidebar-brand" aria-label="Accounts, visão geral">${brandMark}</a>
       ${iconButton(sidebarCompact ? 'Expandir menu lateral' : 'Recolher menu lateral', 'sidebar',
         `data-action="sidebar-toggle" aria-expanded="${!sidebarCompact}" aria-controls="sidebar-nav"`)}
     </div>
-    <button class="sidebar-search" type="button" data-action="open-panel-search" aria-label="Buscar no Saldo"
-      aria-haspopup="dialog" aria-controls="panel-search" aria-keyshortcuts="Control+K Meta+K" title="Buscar no Saldo">
+    <button class="sidebar-search" type="button" data-action="open-panel-search" aria-label="Buscar no Accounts"
+      aria-haspopup="dialog" aria-controls="panel-search" aria-keyshortcuts="Control+K Meta+K" title="Buscar no Accounts">
       ${icon('search')}<span class="sidebar-search-label">Buscar…</span>
       <span class="sidebar-search-keys" aria-hidden="true">${searchKeys.map(key => `<kbd>${key}</kbd>`).join('')}</span>
     </button>
@@ -148,9 +146,9 @@ function render(jump = false) {
     </nav>`;
   $('#topbar').innerHTML = `<div class="breadcrumb">
     ${iconButton(mobileOpen ? 'Fechar menu' : 'Abrir menu', mobileOpen ? 'close' : 'menu', `data-action="mobile" aria-expanded="${mobileOpen}" aria-controls="sidebar"`)}
-    <a class="mobile-brand" href="#dashboard" aria-label="Saldo, visão geral">${brandMark}</a>
-    <span>Finanças pessoais</span>${icon('chevron')}<strong>${nav.find(([id]) => id === route)[1]}</strong>
-    </div><div class="top-account">${iconButton('Buscar no Saldo', 'search', 'data-action="open-panel-search" aria-haspopup="dialog" aria-controls="panel-search" aria-keyshortcuts="Control+K Meta+K"')}<span class="account-email" title="${esc(account.user.email)}">${esc(account.user.email)}</span>
+    <a class="mobile-brand" href="#dashboard" aria-label="Accounts, visão geral">${brandMark}</a>
+    <span>Accounts</span>${icon('chevron')}<strong>${nav.find(([id]) => id === route)[1]}</strong>
+    </div><div class="top-account">${iconButton('Buscar no Accounts', 'search', 'data-action="open-panel-search" aria-haspopup="dialog" aria-controls="panel-search" aria-keyshortcuts="Control+K Meta+K"')}<span class="account-email" title="${esc(account.user.email)}">${esc(account.user.email)}</span>
     ${button('Sair', 'logout', 'data-action="signout"')}</div>`;
   const screens = { dashboard, lancamentos, orcamento, recorrentes, configuracoes };
   chartResize.disconnect();
