@@ -53,6 +53,8 @@
 .nav-link:hover, .nav-link.active { color: var(--text); background: #1b1b1b; }
 .nav-link.active { border-color: #242424; }
 .page-heading h1 { font-size: clamp(1.7rem, 2.5vw, 2.18rem); letter-spacing: -.048em; }
+.transaction-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.heading-actions:has(.transaction-actions) { flex-wrap: wrap; max-width: 100%; }
 
 .button.primary { color: #161616; background: #eeeeee; border-color: #eeeeee; box-shadow: none; }
 .button.primary:hover:not(:disabled) { color: #101010; background: #d7d7d7; border-color: #d7d7d7; }
@@ -168,6 +170,9 @@ tbody tr:hover, .transaction-icon.expense { background: #212121; }
   .shell:not(.sidebar-compact) .nav-caption { padding: 0 10px; margin-bottom: 9px; }
   .shell:not(.sidebar-compact) .nav-link { justify-content: flex-start; padding-inline: 9px; }
   .shell:not(.sidebar-compact) .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 900px) {
+  .page-heading:has(.transaction-actions) { align-items: flex-start; flex-direction: column; gap: 12px; }
 }
 @media (max-width: 720px) {
   .sidebar-header [data-action="sidebar-toggle"] { display: none; }

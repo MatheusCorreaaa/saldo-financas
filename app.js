@@ -72,7 +72,10 @@ const options = (items, selected) => items.map(item => {
   return `<option value="${esc(value)}"${String(value) === String(selected) ? ' selected' : ''}>${esc(label)}</option>`;
 }).join('');
 const empty = (heading, detail, symbol = 'list') => `<div class="empty"><span class="empty-icon">${icon(symbol)}</span><strong>${heading}</strong><p>${detail}</p></div>`;
-const statusTag = (status) => `<span class="status ${status === 'Pago' ? 'paid' : status === 'Agendado' ? 'scheduled' : ''}">${esc(status)}</span>`;
+const statusTag = (status, label = status) => `<span class="status ${status === 'Pago' ? 'paid' : status === 'Agendado' ? 'scheduled' : ''}">${esc(label)}</span>`;
+const transactionTypeLabels = { Receita: 'Entrada', Despesa: 'Saída' };
+const incomeStatusLabels = { Pago: 'Recebido', Agendado: 'A receber' };
+const transactionStatusLabel = item => item.type === 'Receita' ? incomeStatusLabels[item.status] ?? item.status : item.status;
 const currencyInputValue = amount => amount == null ? '' : (amount / 100).toFixed(2).replace('.', ',');
 const money = M.money;
 const brandMark = '<img class="personal-mark" src="marca-matheus.png" alt="" width="32" height="28">';
@@ -315,9 +318,15 @@ function recentPanel(records) {
   const latest = [...records].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 4);
   return `<section class="panel recent-panel">
     ${panelHeading('Lançamentos recentes', 'Do período selecionado', '<a class="text-link" href="#lancamentos">Ver extrato</a>')}
-    ${latest.length ? `<ul class="recent-list">${latest.map(item => `<li><span class="transaction-icon ${item.type === 'Receita' ? 'positive' : 'expense'}">${icon(item.type === 'Receita' ? 'in' : 'out')}</span><div class="recent-title"><strong>${esc(item.description)}</strong><small>${esc(item.category)} · ${M.dateLabel(item.date).slice(0, 5)}</small></div><span class="recent-amount"><strong class="${item.type === 'Receita' ? 'positive' : ''}">${item.type === 'Receita' ? '+' : '−'}${money(item.amount)}</strong><small>${item.status}</small></span></li>`).join('')}</ul>` :
-    empty('Sem lançamentos no período', 'Acesse o extrato para registrar uma entrada ou saída.')}
+    ${latest.length ? `<ul class="recent-list">${latest.map(item => `<li><span class="transaction-icon ${item.type === 'Receita' ? 'positive' : 'expense'}">${icon(item.type === 'Receita' ? 'in' : 'out')}</span><div class="recent-title"><strong>${esc(item.description)}</strong><small>${esc(item.category)} · ${M.dateLabel(item.date).slice(0, 5)}</small></div><span class="recent-amount"><strong class="${item.type === 'Receita' ? 'positive' : ''}">${item.type === 'Receita' ? '+' : '−'}${money(item.amount)}</strong><small>${esc(transactionStatusLabel(item))}</small></span></li>`).join('')}</ul>` :
+    empty('Sem lançamentos no período', 'Use Nova entrada ou Nova saída para começar.')}
   </section>`;
+}
+function transactionActions() {
+  return `<div class="transaction-actions" role="group" aria-label="Registrar lançamento">
+    ${button('Nova entrada', 'in', 'data-action="new-transaction" data-type="Receita"', 'primary')}
+    ${button('Nova saída', 'out', 'data-action="new-transaction" data-type="Despesa"')}
+  </div>`;
 }
 function dashboard() {
   const records = periodTransactions();
@@ -330,12 +339,12 @@ function dashboard() {
   const card = (label, value, symbol, tone, delta, fallback, featured) => kpi(label, value, symbol, tone, delta, delta ? comparisonLabel : fallback, featured);
   const warnings = budget.filter(item => item.pct > 100).length;
   return heading('Visão geral', 'Acompanhe suas finanças e veja para onde vai seu dinheiro.',
-    periodControl() + `<button class="button primary" type="button" data-action="new-transaction">${icon('plus')}<span>Novo lançamento</span></button>`) +
+    periodControl() + transactionActions()) +
     `<div class="kpi-grid">
-    ${card('Total de entradas', money(income), 'in', 'positive', comparison(income, baseline.income), 'Receitas pagas')}
+    ${card('Total de entradas', money(income), 'in', 'positive', comparison(income, baseline.income), 'Valores recebidos no período')}
     ${card('Total de saídas', money(expense), 'out', 'expense', comparison(expense, baseline.expense, false, true), 'Despesas pagas')}
     ${card('Saldo líquido', money(balance), 'wallet', balance < 0 ? 'negative' : 'positive', comparison(balance, baseline.balance), 'Entradas menos saídas', true)}
-    ${card('Taxa de poupança', rate == null ? '—' : M.percent(rate), 'percent', 'violet', comparison(rate, baseline.rate, true), rate == null ? 'Sem receitas pagas' : 'Percentual da receita guardado')}
+    ${card('Taxa de poupança', rate == null ? '—' : M.percent(rate), 'percent', 'violet', comparison(rate, baseline.rate, true), rate == null ? 'Sem entradas recebidas' : 'Percentual da receita guardado')}
     </div>
     <div class="charts-row">${yearChart()}</div>
     <div class="dashboard-grid lower-row">
@@ -357,20 +366,20 @@ function lancamentos() {
   const scheduled = records.filter(item => item.status === 'Agendado');
   const scheduledExpenses = scheduled.filter(item => item.type === 'Despesa').reduce((sum, item) => sum + item.amount, 0);
   const projected = balance + scheduled.reduce((sum, item) => sum + item.amount * (item.type === 'Receita' ? 1 : -1), 0);
-  return heading('Lançamentos', 'Registre receitas e despesas e acompanhe o extrato em uma única tabela.',
-    periodControl() + button('Novo lançamento', 'plus', 'data-action="new-transaction"', 'primary')) +
+  return heading('Lançamentos', 'Acompanhe o dinheiro que entrou e saiu no período selecionado.',
+    periodControl() + transactionActions()) +
     `<div class="four summary-grid">
-      <div class="panel mini-summary"><span>Receitas pagas</span><strong class="positive">${money(income)}</strong></div>
-      <div class="panel mini-summary"><span>Despesas pagas</span><strong>${money(expense)}</strong></div>
-      <div class="panel mini-summary"><span>Despesas agendadas</span><strong class="warning">${money(scheduledExpenses)}</strong></div>
+      <div class="panel mini-summary"><span>Entradas recebidas</span><strong class="positive">${money(income)}</strong></div>
+      <div class="panel mini-summary"><span>Saídas pagas</span><strong>${money(expense)}</strong></div>
+      <div class="panel mini-summary"><span>Saídas agendadas</span><strong class="warning">${money(scheduledExpenses)}</strong></div>
       <div class="panel mini-summary"><span>Saldo projetado</span><strong class="${projected < 0 ? 'negative' : 'positive'}">${money(projected)}</strong></div>
       </div>
       <section class="panel table-panel">
         ${panelHeading('Extrato', M.periodLabel(period))}
         <div class="filters">
           <label class="search-field">${icon('search')}<input type="search" placeholder="Buscar lançamento…" aria-label="Buscar lançamento" data-filter="search" value="${esc(filters.search)}"></label>
-          <select aria-label="Filtrar por tipo" data-filter="type">${options([['', 'Todos os tipos'], 'Receita', 'Despesa'], filters.type)}</select>
-          <select aria-label="Filtrar por status" data-filter="status">${options([['', 'Todos os status'], 'Pago', 'Agendado'], filters.status)}</select>
+          <select aria-label="Filtrar por tipo" data-filter="type">${options([['', 'Todos os tipos'], ...Object.entries(transactionTypeLabels)], filters.type)}</select>
+          <select aria-label="Filtrar por status" data-filter="status">${options([['', 'Todos os status'], ['Pago', 'Confirmados'], ['Agendado', 'Agendados']], filters.status)}</select>
           <select aria-label="Filtrar por categoria" data-filter="category">${options([['', 'Todas as categorias'], ...data.settings.categories], filters.category)}</select>
         </div>
         <div id="transaction-results">${transactionTable(records)}</div>
@@ -390,11 +399,11 @@ function transactionTable(records = periodTransactions()) {
       return `<tr>
       <td class="nowrap">${M.dateLabel(item.date)}</td><td><strong>${esc(item.description)}</strong></td>
       <td>${esc(item.category)}${item.subcategory ? '<small>' + esc(item.subcategory) + '</small>' : ''}</td>
-      <td><span class="${item.type === 'Receita' ? 'positive' : ''}">${item.type}</span></td>
-      <td>${esc(item.method)}<small>${esc(item.account)}</small></td><td>${statusTag(item.status)}</td>
+      <td><span class="${item.type === 'Receita' ? 'positive' : ''}">${esc(transactionTypeLabels[item.type] ?? item.type)}</span></td>
+      <td>${esc(item.method)}<small>${esc(item.account)}</small></td><td>${statusTag(item.status, transactionStatusLabel(item))}</td>
       <td class="right nowrap amount ${item.type === 'Receita' ? 'positive' : ''}">${item.type === 'Receita' ? '+' : '−'}${money(item.amount)}</td>
       <td><div class="row-actions">
-        ${item.status === 'Agendado' ? iconButton('Marcar como pago', 'check', `data-action="pay" ${attrs}`) : ''}
+        ${item.status === 'Agendado' ? iconButton(item.type === 'Receita' ? 'Marcar como recebido' : 'Marcar como pago', 'check', `data-action="pay" ${attrs}`) : ''}
         ${iconButton('Editar lançamento', 'pencil', `data-action="edit-transaction" ${attrs}`)}
         ${iconButton('Excluir lançamento', 'trash', `data-action="delete" data-list="transactions" ${attrs}`)}
       </div></td></tr>`;
@@ -545,30 +554,38 @@ function chooseFormDate() {
   if (M.matchesPeriod({ date: now }, period)) return now;
   return M.periodKey(period.year, period.month || 1) + '-01';
 }
-function transactionForm(item) {
+function transactionForm(item, type = item?.type ?? 'Despesa') {
   const { categories, subcategories, methods, accounts } = data.settings;
   if (!categories.length || !methods.length || !accounts.length) {
     openDialog({ title: 'Complete as configurações', description: 'Cadastre pelo menos uma categoria, uma forma de pagamento e uma conta antes de lançar.', submitLabel: 'Ir para configurações', submit: () => { dialog.close(); go('configuracoes'); } });
     return;
   }
+  const isIncome = type === 'Receita';
+  const label = isIncome ? 'entrada' : 'saída';
+  const category = item?.category ?? (isIncome && categories.includes('Salário') ? 'Salário' : undefined);
+  const statusOptions = item ? [['Pago', 'Confirmado'], ['Agendado', 'Agendado']]
+    : isIncome ? Object.entries(incomeStatusLabels) : ['Pago', 'Agendado'];
+  const dateLabel = item ? 'Data' : isIncome ? 'Data do recebimento' : 'Data do pagamento';
   openDialog({
-    title: item ? 'Editar lançamento' : 'Novo lançamento',
-    description: 'Registre uma receita ou despesa no extrato.',
-    body: field('Descrição', 'description', item?.description, { placeholder: 'Ex.: Mercado da semana', wide: true, extra: 'maxlength="120"' }) +
-      field('Data', 'date', item?.date ?? chooseFormDate(), { type: 'date', extra: 'min="1900-01-01" max="9999-12-31"' }) +
-      selectField('Tipo', 'type', ['Despesa', 'Receita'], item?.type) +
-      selectField('Categoria', 'category', categories, item?.category) +
-      selectField('Subcategoria (opcional)', 'subcategory', [['', 'Sem subcategoria'], ...subcategories], item?.subcategory, false) +
-      selectField('Forma de pagamento', 'method', methods, item?.method) +
-      selectField('Cartão ou conta', 'account', accounts, item?.account) +
-      selectField('Status', 'status', ['Pago', 'Agendado'], item?.status) +
-      amountField(item?.amount),
+    title: item ? 'Editar lançamento' : 'Nova ' + label,
+    description: !item && isIncome ? 'Quando marcada como Recebido, esta entrada soma no total do mês da data informada.' : '',
+    submitLabel: item ? 'Salvar' : 'Salvar ' + label,
+    body: field('Descrição', 'description', item?.description, { placeholder: isIncome ? 'Ex.: Salário do mês' : 'Ex.: Mercado da semana', wide: true, extra: 'maxlength="120"' }) +
+      amountField(item?.amount) +
+      field(dateLabel, 'date', item?.date ?? chooseFormDate(), { type: 'date', extra: 'min="1900-01-01" max="9999-12-31"' }) +
+      (item ? selectField('Tipo', 'type', Object.entries(transactionTypeLabels), type) : '') +
+      selectField('Categoria', 'category', isIncome && !item ? [['', 'Selecione uma categoria'], ...categories] : categories, category) +
+      selectField('Status', 'status', statusOptions, item?.status) +
+      selectField(isIncome && !item ? 'Conta de destino' : 'Cartão ou conta', 'account', accounts, item?.account) +
+      selectField(isIncome && !item ? 'Forma de recebimento' : 'Forma de pagamento', 'method', methods, item?.method) +
+      selectField('Subcategoria (opcional)', 'subcategory', [['', 'Sem subcategoria'], ...subcategories], item?.subcategory, false),
     submit(values) {
       const amount = M.toCents(values.amount);
       if (!values.description.trim() || !amount) return 'Digite uma descrição e um valor maior que zero.';
-      const nextItem = { ...item, ...values, description: values.description.trim(), amount, id: item?.id ?? M.uid() };
+      const nextItem = { ...item, ...values, type: values.type ?? type, description: values.description.trim(), amount, id: item?.id ?? M.uid() };
       const transactions = item ? data.transactions.map(entry => entry.id === item.id ? nextItem : entry) : [...data.transactions, nextItem];
-      return update({ ...data, transactions }, item ? 'Lançamento atualizado.' : 'Lançamento registrado.', () => {
+      const feedback = item ? 'Lançamento atualizado.' : isIncome ? (nextItem.status === 'Pago' ? 'Entrada registrada.' : 'Entrada agendada.') : 'Saída registrada.';
+      return update({ ...data, transactions }, feedback, () => {
         if (!M.matchesPeriod(nextItem, period)) {
           const [year, month] = nextItem.date.split('-').map(Number);
           period = { year, month };
@@ -715,7 +732,7 @@ function renderSearchResults() {
   };
   const pages = nav.filter(([, label]) => matches(label));
   const transactions = terms.length ? data.transactions
-    .filter(item => matches(`${item.description} ${item.category} ${item.type}`))
+    .filter(item => matches(`${item.description} ${item.category} ${item.type} ${transactionTypeLabels[item.type] ?? ''}`))
     .sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6) : [];
   const section = (heading, rows) => rows ? `<section class="quick-search-group"><h3>${heading}</h3>${rows}</section>` : '';
   searchResults.innerHTML = section('Páginas', pages.map(([id, label, symbol]) => `
@@ -819,8 +836,7 @@ document.addEventListener('click', async event => {
       $(`[data-month="${period.month}"]`).focus();
       break;
     case 'new-transaction':
-      if (route !== 'lancamentos') go('lancamentos');
-      transactionForm();
+      transactionForm(undefined, target.dataset.type);
       break;
     case 'edit-transaction': transactionForm(find('transactions')); break;
     case 'edit-budget': budgetForm(find('budgets')); break;
@@ -833,8 +849,10 @@ document.addEventListener('click', async event => {
     case 'close': if (!account.saving) dialog.close(); break;
     case 'import-legacy': importLegacy(); break;
     case 'pay': {
+      const item = find('transactions');
+      if (!item) break;
       const transactions = data.transactions.map(item => item.id === id ? { ...item, status: 'Pago' } : item);
-      update({ ...data, transactions }, 'Lançamento marcado como pago.');
+      update({ ...data, transactions }, item.type === 'Receita' ? 'Entrada marcada como recebida.' : 'Lançamento marcado como pago.');
       break;
     }
   }
