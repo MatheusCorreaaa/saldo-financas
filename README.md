@@ -14,6 +14,10 @@ python -m http.server 3000
 
 Acesse [http://localhost:3000](http://localhost:3000). O site usa HTML, CSS e JavaScript e cada conta começa sem lançamentos de exemplo.
 
+## Se o acesso demorar
+
+Se o serviço de autenticação falhar ou a abertura levar mais de 10 segundos, clique em **Tentar novamente**. O Accounts também tenta renovar a sessão em segundo plano. Uma falha temporária do serviço não exige trocar a senha nem apagar os dados do navegador.
+
 ## Configurar o Supabase
 
 1. Aplique a migração em `supabase/migrations` no projeto Supabase do Accounts.
@@ -28,3 +32,11 @@ Se você já usava o Saldo, abra o app no mesmo navegador e endereço usados ant
 ## Testes
 
 Execute `node --test tests/account-store.test.cjs` para verificar as consultas por conta e o tratamento de gravações concorrentes.
+
+Para testar o acesso, mantenha o servidor local na porta 3000 e execute os comandos abaixo em outro terminal com Node.js 22 ou superior. Os testes usam Chromium e Playwright com sessões fictícias e respostas simuladas do Supabase.
+
+```bash
+npm install --no-save --package-lock=false playwright@1.62.1
+npx playwright install chromium
+node --test tests/auth.browser.cjs
+```

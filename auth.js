@@ -15,6 +15,51 @@ const SaldoAuth = (() => {
   let activeUser;
   let screen = '';
   let pending = false;
+  const authTimeout = 10_000;
+  const serviceUnavailable = 'O serviço de acesso está temporariamente indisponível. Verifique sua conexão e tente novamente.';
+  const startupTimer = setTimeout(showStartupError, authTimeout);
+  let refreshRetryAt = 0;
+
+  function showStartupError() {
+    if (screen) return;
+    clearTimeout(startupTimer);
+    screen = 'startup-error';
+    panel.innerHTML = `<h1>Não foi possível iniciar o Accounts</h1>
+      <p class="access-description" role="alert">${serviceUnavailable}</p>
+      <div class="access-actions">
+        <button class="button primary" data-access="reload" type="button">Tentar novamente</button>
+      </div>`;
+  }
+
+  function authTimeoutSignal() {
+    if (AbortSignal.timeout) return AbortSignal.timeout(authTimeout);
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), authTimeout);
+    return controller.signal;
+  }
+
+  async function fetchWithAuthTimeout(input, options = {}) {
+    const url = new URL(input instanceof Request ? input.url : input);
+    if (!url.pathname.startsWith('/auth/v1/')) return fetch(input, options);
+
+    const refreshing = url.searchParams.get('grant_type') === 'refresh_token';
+    if (refreshing && Date.now() < refreshRetryAt) return new Response(null, { status: 503 });
+
+    try {
+      const signal = options.signal ?? authTimeoutSignal();
+      const response = await fetch(input, { ...options, signal });
+      if (response.status < 500) return response;
+    } catch (error) {
+      if (!refreshing || options.signal?.aborted) throw error;
+    }
+
+    if (refreshing) {
+      refreshRetryAt = Date.now() + 5_000;
+      showStartupError();
+    }
+    // Supabase JS 2.102 retries 503 but can discard a saved session on 526.
+    return new Response(null, { status: 503 });
+  }
 
   function message(text, isError = false) {
     const status = panel.querySelector('#access-status');
@@ -81,9 +126,11 @@ const SaldoAuth = (() => {
   }
 
   function acceptSession(event, session) {
+    clearTimeout(startupTimer);
     const user = session?.user;
     if (!user) {
-      if (!activeUser && screen) return;
+      if (!activeUser && screen && screen !== 'startup-error') return;
+      if (screen === 'startup-error' && event === 'INITIAL_SESSION' && refreshRetryAt) return;
       activeUser = null;
       callbacks.onClear();
       const rejectedLink = event === 'INITIAL_SESSION' && new URLSearchParams(location.search).has('error');
@@ -91,6 +138,7 @@ const SaldoAuth = (() => {
       return;
     }
 
+    refreshRetryAt = 0;
     if (event === 'PASSWORD_RECOVERY') {
       callbacks.onClear();
       activeUser = user;
@@ -107,6 +155,7 @@ const SaldoAuth = (() => {
   }
 
   function failure(error) {
+    if (error?.status >= 500 || error?.name === 'AuthRetryableFetchError') return serviceUnavailable;
     if (error?.code === 'email_not_confirmed') return 'Confirme seu e-mail antes de entrar.';
     if (error?.code === 'invalid_credentials') return 'E-mail ou senha incorretos.';
     if (error?.code === 'weak_password') return 'Escolha uma senha mais forte e tente novamente.';
@@ -123,12 +172,15 @@ const SaldoAuth = (() => {
 
   function start(handlers) {
     callbacks = handlers;
-    const configured = SaldoConfig.url && SaldoConfig.publishableKey;
-    if (!configured || !globalThis.supabase) {
-      showForm('login', { notice: configured ? 'O serviço de login não carregou. Atualize a página para tentar novamente.' : 'O acesso por conta ainda não foi configurado neste ambiente.', error: true });
+    if (!globalThis.supabase) return showStartupError();
+    if (!SaldoConfig.url || !SaldoConfig.publishableKey) {
+      showForm('login', { notice: 'O acesso por conta ainda não foi configurado neste ambiente.', error: true });
       return;
     }
-    client = globalThis.supabase.createClient(SaldoConfig.url, SaldoConfig.publishableKey, { auth: { flowType: 'pkce' } });
+    client = globalThis.supabase.createClient(SaldoConfig.url, SaldoConfig.publishableKey, {
+      auth: { flowType: 'pkce' },
+      global: { fetch: fetchWithAuthTimeout }
+    });
     store = createAccountStore(client);
     client.auth.onAuthStateChange(acceptSession);
   }
@@ -136,7 +188,9 @@ const SaldoAuth = (() => {
   panel.addEventListener('click', async event => {
     const action = event.target.closest('[data-access]')?.dataset.access;
     if (!action || pending) return;
-    if (action === 'retry') {
+    if (action === 'reload') {
+      location.reload();
+    } else if (action === 'retry') {
       await loadDashboard(activeUser);
     } else if (action === 'exit') {
       try { await signOut(); } catch { message('Não foi possível sair. Tente novamente.', true); }
