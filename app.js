@@ -18,12 +18,19 @@ let route;
 let filters = { search: '', type: '', status: '', category: '' };
 let activeForm;
 let toastTimer;
-let mobileOpen = false;
+let hideValues = false;
 let sidebarCompact = false;
 const searchKeys = /mac/i.test(navigator.platform) ? ['⌘', 'K'] : ['Ctrl', 'K'];
-const chartResize = new ResizeObserver(entries => entries.forEach(({ target }) => drawMonthlyChart(target)));
+
 
 const icons = {
+  mail: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m3 6 9 6 9-6"/>',
+  lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 1 1 10 0v4"/>',
+  eye: '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12Z"/><circle cx="12" cy="12" r="3"/>',
+  eyeOff: '<path d="m2 2 20 20M9 4.5C17 2 23 12 23 12s-1 2-3 4M5 6C2 9 1 12 1 12s7 12 16 7M10 10a3 3 0 0 0 4 4"/>',
+  bag: '<path d="M6 2h12l3 4v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6zM3 6h18m-5 4a4 4 0 0 1-8 0"/>',
+  home: '<path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM9 22V12h6v10"/>',
+  coffee: '<path d="M17 8h2a4 4 0 0 1 0 8h-2M2 8h15v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4ZM6 1v3m4-3v3m4-3v3"/>',
   grid: '<rect x="3" y="3" width="7" height="7" rx="1.4"/><rect x="14" y="3" width="7" height="7" rx="1.4"/><rect x="3" y="14" width="7" height="7" rx="1.4"/><rect x="14" y="14" width="7" height="7" rx="1.4"/>',
   arrows: '<path d="M7 3v16m-4-4 4 4 4-4m6 6V5m-4 4 4-4 4 4"/>',
   target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
@@ -78,7 +85,8 @@ const incomeStatusLabels = { Pago: 'Recebido', Agendado: 'A receber' };
 const transactionStatusLabel = item => item.type === 'Receita' ? incomeStatusLabels[item.status] ?? item.status : item.status;
 const currencyInputValue = amount => amount == null ? '' : (amount / 100).toFixed(2).replace('.', ',');
 const money = M.money;
-const brandMark = '<img class="personal-mark" src="marca-matheus.png" alt="" width="32" height="28">';
+const brandMark = '<img src="marca.svg" alt="" width="41" height="26"><strong>Accounts</strong>';
+const dashboardMoney = value => hideValues ? '••••••' : money(value);
 const getRoute = () => nav.some(([id]) => id === location.hash.slice(1)) ? location.hash.slice(1) : 'dashboard';
 const periodTransactions = (selected = period) => data.transactions.filter(item => M.matchesPeriod(item, selected));
 
@@ -117,63 +125,62 @@ async function update(next, message, onSaved) {
 }
 function go(page) {
   const hash = '#' + page;
-  if (location.hash !== hash) {
-    history.pushState(null, '', hash);
-    render(true);
-  } else if (mobileOpen) {
-    mobileOpen = false;
-    render(true);
-  }
+  if (location.hash !== hash) history.pushState(null, '', hash);
+  render(true);
 }
 function render(jump = false) {
   if (!account) return;
   const previousRoute = route;
   route = getRoute();
-  if (jump) mobileOpen = false;
   shell.classList.toggle('sidebar-compact', sidebarCompact);
-  $('#sidebar').classList.toggle('sidebar-open', mobileOpen);
+  const name = account.user.user_metadata?.full_name || account.user.email?.split('@')[0] || 'Minha conta';
+  const initials = String(name).split(/[ ._-]+/).slice(0, 2).map(word => word[0]).join('').toUpperCase();
+  const avatar = `<span class="avatar">${esc(initials)}</span>`;
+  const navLink = ([id, label, symbol], title = label) => `<a href="#${id}" title="${label}" class="nav-link"${route === id ? ' aria-current="page"' : ''}>${icon(symbol)}<span>${title}</span></a>`;
+  const searchAttrs = 'data-action="open-panel-search" aria-haspopup="dialog" aria-controls="panel-search" aria-keyshortcuts="Control+K Meta+K"';
   $('#sidebar').innerHTML = `
     <div class="sidebar-header">
-      <a href="#dashboard" class="sidebar-brand" aria-label="Accounts, visão geral">${brandMark}</a>
+      <a href="#dashboard" class="brand" aria-label="Accounts, visão geral">${brandMark}</a>
       ${iconButton(sidebarCompact ? 'Expandir menu lateral' : 'Recolher menu lateral', 'sidebar',
         `data-action="sidebar-toggle" aria-expanded="${!sidebarCompact}" aria-controls="sidebar-nav"`)}
     </div>
-    <button class="sidebar-search" type="button" data-action="open-panel-search" aria-label="Buscar no Accounts"
-      aria-haspopup="dialog" aria-controls="panel-search" aria-keyshortcuts="Control+K Meta+K" title="Buscar no Accounts">
-      ${icon('search')}<span class="sidebar-search-label">Buscar…</span>
-      <span class="sidebar-search-keys" aria-hidden="true">${searchKeys.map(key => `<kbd>${key}</kbd>`).join('')}</span>
+    <button class="sidebar-search" type="button" ${searchAttrs} aria-label="Buscar no Accounts">
+      ${icon('search')}<span>Buscar</span><kbd>${searchKeys.join(' ')}</kbd>
     </button>
-    <nav id="sidebar-nav" aria-label="Navegação principal">
-      <p class="nav-caption">Menu principal</p>
-      ${nav.map(([id, label, symbol]) => `<a href="#${id}" title="${label}" class="nav-link${route === id ? ' active' : ''}"${route === id ? ' aria-current="page"' : ''}>${icon(symbol)}<span>${label}</span></a>`).join('')}
-    </nav>`;
-  $('#topbar').innerHTML = `<div class="breadcrumb">
-    ${iconButton(mobileOpen ? 'Fechar menu' : 'Abrir menu', mobileOpen ? 'close' : 'menu', `data-action="mobile" aria-expanded="${mobileOpen}" aria-controls="sidebar"`)}
-    <a class="mobile-brand" href="#dashboard" aria-label="Accounts, visão geral">${brandMark}</a>
-    <span>Accounts</span>${icon('chevron')}<strong>${nav.find(([id]) => id === route)[1]}</strong>
-    </div><div class="top-account">${iconButton('Buscar no Accounts', 'search', 'data-action="open-panel-search" aria-haspopup="dialog" aria-controls="panel-search" aria-keyshortcuts="Control+K Meta+K"')}<span class="account-email" title="${esc(account.user.email)}">${esc(account.user.email)}</span>
-    ${button('Sair', 'logout', 'data-action="signout"')}</div>`;
+    <nav id="sidebar-nav" aria-label="Navegação principal">${nav.slice(0, 4).map(item => navLink(item)).join('')}</nav>
+    <div class="sidebar-bottom">
+      ${sidebarGoal()}
+      ${navLink(nav[4])}
+      <div class="profile">
+        <a href="#configuracoes" title="${esc(account.user.email)}" aria-label="Minha conta">
+          ${avatar}<span><strong>${esc(name)}</strong><small>Conta pessoal</small></span>
+        </a>
+        ${iconButton('Sair', 'logout', 'data-action="signout"')}
+      </div>
+    </div>`;
+  $('#topbar').innerHTML = `<a class="brand" href="#dashboard">${brandMark}</a>
+    ${iconButton('Buscar no Accounts', 'search', searchAttrs)}
+    <button class="profile-menu" data-action="mobile" aria-label="Minha conta" aria-haspopup="dialog">${avatar}</button>`;
+  $('.bottom-nav').innerHTML = `${navLink(nav[0], 'Início')}${navLink(nav[1], 'Extrato')}${navLink(nav[2], 'Metas')}
+    <button class="nav-link" data-action="mobile" aria-haspopup="dialog" ${['recorrentes', 'configuracoes'].includes(route) ? 'aria-current="true"' : ''}>${icon('settings')}<span>Mais</span></button>`;
   const screens = { dashboard, lancamentos, orcamento, recorrentes, configuracoes };
-  chartResize.disconnect();
   main.innerHTML = screens[route]();
-  const chart = main.querySelector('.chart-canvas');
-  if (chart) {
-    drawMonthlyChart(chart);
-    chartResize.observe(chart);
-  }
   if (jump || (previousRoute && previousRoute !== route)) {
     window.scrollTo(0, 0);
     main.focus({ preventScroll: true });
   }
 }
-function periodControl() {
+function periodYears() {
   const years = new Set([...Array.from({ length: 15 }, (_, i) => currentYear - 8 + i), period.year,
     ...data.transactions.map(item => Number(item.date.slice(0, 4))),
     ...data.recurring.map(item => Number(item.start.slice(0, 4)))]);
+  return [...years].sort((a, b) => b - a);
+}
+function periodControl() {
   return `<details class="period-control">
     <summary class="button period-button">${icon('calendar')}<span>${M.periodLabel(period)}</span>${icon('down', 'chevron')}</summary>
     <div class="period-menu">
-      <label>Ano<select data-period="year">${options([...years].sort((a, b) => b - a), period.year)}</select></label>
+      <label>Ano<select data-period="year">${options(periodYears(), period.year)}</select></label>
       <label>Mês<select data-period="month">${options([[0, 'Ano todo'], ...M.months.map((month, i) => [i + 1, month])], period.month)}</select></label>
       ${button('Aplicar período', '', 'data-action="period-apply"', 'primary')}
     </div>
@@ -185,111 +192,98 @@ function heading(title, description, actions = '') {
 function panelHeading(title, description, action = '') {
   return `<div class="panel-heading"><div><h2>${title}</h2>${description ? `<p>${description}</p>` : ''}</div>${action}</div>`;
 }
-function comparison(now, before, rate = false, expense = false) {
-  if (now == null || before == null || (!before && !rate)) return null;
-  const diff = rate ? now - before : (now - before) / Math.abs(before) * 100;
-  const rounded = Math.round(diff * 10) / 10;
-  if (!rounded) return null;
-  const sign = rounded > 0 ? '+' : '−';
-  const value = rate ? M.percent(Math.abs(rounded)).replace('%', ' p.p.') : M.percent(Math.abs(rounded));
-  return { text: sign + value, tone: (expense ? rounded < 0 : rounded > 0) ? 'positive' : 'negative' };
+function curve(points) {
+  let path = 'M ' + points[0].join(' ');
+  for (let i = 1; i < points.length; i++) {
+    const [x, y] = points[i];
+    const [prevX, prevY] = points[i - 1];
+    const mid = (prevX + x) / 2;
+    path += ` C ${mid} ${prevY} ${mid} ${y} ${x} ${y}`;
+  }
+  return path;
 }
-function kpi(label, value, symbol, tone, delta, hint, featured = false) {
-  return `<article class="kpi${featured ? ' featured' : ''}">
-    <div class="kpi-top"><span>${label}</span><span class="kpi-icon ${tone}">${icon(symbol)}</span></div>
-    <strong class="kpi-value${featured ? ' ' + tone : ''}">${value}</strong>
-    <div class="kpi-foot">${delta ? `<span class="delta ${delta.tone}">${delta.text}</span>` : ''}<small>${hint}</small></div>
-  </article>`;
+
+function accessChart() {
+  const heights = [.22, .34, .28, .46, .55, .48, .68, .61, .8, .92];
+  const series = Array.from({ length: 32 }, (_, j) => curve(heights.map((v, i) => [
+    Math.round((i - .45) * 125), (960 - 900 * v + j * (13 + 5 * Math.cos(i * 1.1 + j * .04))).toFixed(1)
+  ])));
+  $('.access-chart').innerHTML = `<svg viewBox="0 0 1000 1000" preserveAspectRatio="none">
+    <defs><linearGradient id="waves" x1="0" x2="0" y1="0" y2="1">
+      <stop stop-color="currentColor" stop-opacity=".16"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/>
+    </linearGradient></defs>
+    <path d="${series[0]} L1100 1050 H-100 Z" fill="url(#waves)"/>
+    ${series.map((d, i) => `<path d="${d}" fill="none" stroke="currentColor" vector-effect="non-scaling-stroke" stroke-width="${i ? 1 : 2.5}" opacity="${i ? (1 - i / 32) * .39 : 1}"/>`).join('')}
+  </svg>`;
 }
+accessChart();
+
+function balanceChange(balance) {
+  const previous = period.month === 1 ? { year: period.year - 1, month: 12 } :
+    period.month ? { ...period, month: period.month - 1 } : { year: period.year - 1, month: 0 };
+  const before = M.totals(periodTransactions(previous)).balance;
+  if (hideValues || !before || before === balance) return '';
+  const delta = (balance - before) / Math.abs(before) * 100;
+  const label = previous.month ? M.months[previous.month - 1].toLowerCase() : previous.year;
+  return `<span class="delta ${delta > 0 ? 'positive' : 'negative'}">${icon(delta > 0 ? 'out' : 'in')}${M.percent(Math.abs(delta))}</span><small>vs. ${label}</small>`;
+}
+
 function yearChart() {
   const series = M.months.map((_, i) => M.totals(periodTransactions({ year: period.year, month: i + 1 })));
-  const chartMax = Math.max(...series.map(item => Math.max(item.income, item.expense)), 400);
-  const power = 10 ** Math.floor(Math.log10(chartMax / 4));
-  const step = [1, 2, 2.5, 5, 10].map(n => n * power).find(n => n >= chartMax / 4);
-  const max = step * 4;
-  const axisText = cents => {
-    const amount = cents / 100;
-    return amount >= 1000 ? 'R$ ' + M.percent(amount / 1000).replace('%', ' mil') : 'R$ ' + M.percent(amount).replace('%', '');
-  };
-  return `<section class="panel evolution">
-    ${panelHeading('Evolução mensal', 'Comparativo de receitas e despesas em ' + period.year,
-      '<span class="chart-year">' + period.year + '</span>')}
-    <div class="legend chart-legend"><span><i class="line-key income-dot"></i> Receitas</span><span><i class="line-key expense-dot"></i> Despesas</span></div>
-    <div class="chart-wrap">
-      <div class="chart-axis" aria-hidden="true">${[4, 3, 2, 1, 0].map(n => `<span>${axisText(step * n)}</span>`).join('')}</div>
-      <div class="chart-stage">
-        <div class="chart-grid" aria-hidden="true"></div>
-        <canvas class="chart-canvas" aria-hidden="true" data-chart="${esc(JSON.stringify({ max, series }))}"></canvas>
-        <div class="chart-columns">
-          ${series.map((item, i) => {
-            const label = M.months[i] + ' · Receitas ' + money(item.income) + ' · Despesas ' + money(item.expense);
-            return `<button type="button" class="chart-month${period.month === i + 1 ? ' selected' : ''}" data-action="select-month" data-month="${i + 1}" aria-pressed="${period.month === i + 1}" aria-label="${esc(label)}">
-              <span class="month-tooltip" aria-hidden="true"><strong>${M.months[i]}</strong><span>Receitas ${money(item.income)}</span><span>Despesas ${money(item.expense)}</span></span>
-              <span class="chart-plot-hit" aria-hidden="true" style="--income-y:${100 - item.income / max * 100}%"><i></i></span>
-              <span class="month-label" aria-hidden="true">${M.shortMonths[i]}</span>
-            </button>`;
-          }).join('')}
-        </div>
-      </div>
-    </div>
-  </section>`;
+  const values = series.map(item => item.balance);
+  const low = Math.min(...values);
+  const high = Math.max(...values);
+  const range = Math.max(high - low, 400);
+  const power = 10 ** Math.floor(Math.log10(range / 4));
+  const step = [1, 2, 2.5, 5, 10].map(n => n * power).find(n => n >= range / 4);
+  const min = Math.floor(low / step) * step;
+  const max = Math.max(Math.ceil(high / step) * step, min + 4 * step);
+  const points = values.map((v, i) => [i * 100, (max - v) / (max - min) * 100]);
+  const compact = new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 });
+  const ticks = Array.from({ length: Math.round((max - min) / step) + 1 }, (_, i) => {
+    const v = (max - i * step) / 100;
+    return `<span>${compact.format(v)}</span>`;
+  });
+  const plot = hideValues ? '' : `<svg class="balance-curve" viewBox="0 0 1100 100" preserveAspectRatio="none" aria-hidden="true">
+    <defs><linearGradient id="balance-fill" x1="0" x2="0" y1="0" y2="1">
+      <stop stop-color="currentColor" stop-opacity=".24"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/>
+    </linearGradient></defs>
+    <path d="${curve(points)} L1100 100 H0 Z" fill="url(#balance-fill)"/>
+    <path d="${curve(points)}" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+  </svg>`;
+  return `<div class="year-plot" aria-label="Saldo mensal de ${period.year}">
+    <div class="plot-lines" aria-hidden="true">${hideValues ? '' : ticks.join('')}</div>${plot}
+    <div class="chart-columns">${series.map((item, i) => {
+      const selected = period.month === i + 1;
+      const info = hideValues ? '' : ` · Saldo ${money(item.balance)} · Entradas ${money(item.income)} · Saídas ${money(item.expense)}`;
+      return `<button type="button" class="chart-month" data-action="select-month" data-month="${i + 1}" aria-pressed="${selected}" aria-label="${M.months[i]}${info}">
+        ${hideValues ? '' : `<span class="plot-marker" style="top:${points[i][1]}%"></span>
+          <span class="month-tooltip" aria-hidden="true"><strong>${M.months[i]}</strong>Saldo ${money(item.balance)}<span>Entradas ${money(item.income)}</span><span>Saídas ${money(item.expense)}</span></span>`}
+        <span class="month-label">${M.shortMonths[i]}</span>
+      </button>`;
+    }).join('')}</div>
+  </div>`;
 }
 
-function drawMonthlyChart(canvas) {
-  const { width, height } = canvas.getBoundingClientRect();
-  if (!width || !height) return;
-
-  const scale = window.devicePixelRatio || 1;
-  canvas.width = Math.round(width * scale);
-  canvas.height = Math.round(height * scale);
-  const ctx = canvas.getContext('2d');
-  ctx.scale(scale, scale);
-  const { max, series } = JSON.parse(canvas.dataset.chart);
-  const points = key => series.map((month, i) => [(i + 0.5) * width / series.length, height * (1 - month[key] / max)]);
-  const trace = coordinates => {
-    ctx.beginPath();
-    ctx.moveTo(...coordinates[0]);
-    for (const point of coordinates.slice(1)) ctx.lineTo(...point);
-  };
-
-  const revenue = points('income');
-  trace(revenue);
-  ctx.lineTo(revenue.at(-1)[0], height);
-  ctx.lineTo(revenue[0][0], height);
-  ctx.closePath();
-  const fill = ctx.createLinearGradient(0, 0, 0, height);
-  fill.addColorStop(0, '#dedede42');
-  fill.addColorStop(0.82, '#dedede05');
-  ctx.fillStyle = fill;
-  ctx.fill();
-
-  trace(revenue);
-  ctx.lineJoin = 'round';
-  ctx.lineWidth = 1.75;
-  ctx.strokeStyle = '#dedede';
-  ctx.stroke();
-
-  trace(points('expense'));
-  ctx.strokeStyle = '#929292';
-  ctx.setLineDash([5, 4]);
-  ctx.stroke();
-}
 function donutChart(records, amount) {
   const slices = M.breakdown(records);
   let current = 0;
   const segments = slices.map(item => {
     const start = current;
-    current += item.amount / amount * 100;
-    return `${item.color} ${start}% ${current}%`;
+    const size = item.amount / amount * 100;
+    current += size;
+    const gap = slices.length === 1 ? 0 : Math.min(.37, size / 5);
+    return `transparent ${start}% ${start + gap}%, ${item.color} ${start + gap}% ${current - gap}%, transparent ${current - gap}% ${current}%`;
   });
   return `<section class="panel categories-panel">
-    ${panelHeading('Gastos por categoria', 'Distribuição das despesas pagas')}
-    ${amount ? `<div class="donut" style="--segments:${segments.join(',')}" role="img" aria-label="Despesa total de ${money(amount)}">
-      <div class="donut-center"><span>Total de saídas</span><strong>${money(amount)}</strong></div>
-      </div><ul class="category-legend" aria-label="Categorias de despesa" tabindex="0">${slices.map(item => `<li><span><i class="dot" style="--dot:${item.color}"></i>${esc(item.name)}</span><strong>${M.percent(item.amount / amount * 100)}</strong></li>`).join('')}</ul>` :
+    <h2>Gastos por categoria</h2>
+    ${amount ? `<div class="donut" style="--segments:${hideValues ? 'var(--border-strong), var(--border-strong)' : segments.join(',')}" role="img" aria-label="Total de saídas ${dashboardMoney(amount)}">
+      <div class="donut-center"><span>Total de saídas</span><strong>${dashboardMoney(amount).replace(/,00$/, '')}</strong></div>
+      </div><ul class="category-legend" aria-label="Categorias de despesa" tabindex="0">${slices.map(item => `<li title="${hideValues ? '' : M.percent(item.amount / amount * 100)}"><span><i class="dot" style="--dot:${item.color}"></i>${esc(item.name)}</span><strong>${dashboardMoney(item.amount)}</strong></li>`).join('')}</ul>` :
       empty('Sem despesas pagas', 'As categorias aparecem quando você registra um pagamento.', 'pie')}
   </section>`;
 }
+
 function budgetItems(records) {
   const factor = period.month ? 1 : 12;
   const expenses = new Map(M.breakdown(records).map(item => [item.name, item.amount]));
@@ -305,23 +299,54 @@ function budgetLine(item) {
     <div class="progress" role="progressbar" aria-label="Orçamento de ${esc(item.category)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(Math.min(100, item.pct))}" aria-valuetext="${M.percent(item.pct)} consumido"><span style="--progress:${Math.min(100, item.pct)}%"></span></div>
   </div>`;
 }
-function goalSummary(balance, compact = false) {
-  if (!data.goal) return compact ? '' : empty('Defina sua meta de poupança', 'Escolha quanto você quer guardar por mês.', 'target');
+function goalSummary(balance) {
+  if (!data.goal) return empty('Defina sua meta de poupança', 'Escolha quanto você quer guardar por mês.', 'target');
   const target = data.goal.amount * (period.month ? 1 : 12);
   const rate = balance / target * 100;
-  return `<div class="goal-summary${compact ? ' compact' : ''}">
+  return `<div class="goal-summary">
     <div class="goal-copy"><span class="goal-icon ${rate >= 100 ? 'positive' : ''}">${icon(rate >= 100 ? 'check' : 'target')}</span><div><strong>${rate >= 100 ? 'Meta de poupança atingida' : 'Meta de poupança'}</strong><small>${money(Math.max(0, balance))} de ${money(target)} guardados</small></div><b>${M.percent(Math.max(0, rate))}</b></div>
     <div class="progress" role="progressbar" aria-label="Meta de poupança" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(Math.max(0, Math.min(100, rate)))}"><span style="--progress:${Math.max(0, Math.min(100, rate))}%"></span></div>
   </div>`;
 }
+function sidebarGoal() {
+  const target = data.goal?.amount * (period.month ? 1 : 12);
+  const saved = Math.max(0, M.totals(periodTransactions()).balance);
+  const pct = target ? saved / target * 100 : 0;
+  return `<a class="goal-card" href="#orcamento">
+    <strong>${icon('target')}Minha meta${icon('chevron')}</strong>
+    ${target ? `<small>Poupança ${period.month ? 'mensal' : 'anual'}</small>
+      <div><b>${dashboardMoney(saved).replace(/,00$/, '')}</b><span>${hideValues ? '' : M.percent(pct)}</span></div>
+      <div class="progress"><span style="--progress:${hideValues ? 0 : Math.min(100, pct)}%"></span></div>`
+      : '<small>Definir meta de poupança</small>'}
+  </a>`;
+}
+
 function recentPanel(records) {
-  const latest = [...records].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 4);
+  const latest = [...records].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
+  const today = M.today();
+  const yesterday = new Date(today);
+  yesterday.setUTCDate(yesterday.getUTCDate() - 1);
+  const rows = latest.map(item => {
+    const income = item.type === 'Receita';
+    const symbol = income ? 'in' : /café/i.test(item.description) ? 'coffee' :
+      /moradia/i.test(item.category) ? 'home' : /alimenta|compras/i.test(item.category) ? 'bag' : 'credit';
+    const date = item.date === today ? 'Hoje' : item.date === yesterday.toISOString().slice(0, 10) ? 'Ontem' :
+      item.date.slice(-2) + ' ' + M.shortMonths[Number(item.date.slice(5, 7)) - 1].toLowerCase();
+    return `<li><button type="button" data-action="edit-transaction" data-id="${esc(item.id)}">
+      <span class="transaction-icon ${income ? 'positive' : ''}">${icon(symbol)}</span>
+      <span class="recent-title"><strong>${esc(item.description)}</strong>
+        <small><span>${date} · </span>${esc(item.category)}</small></span>
+      <time datetime="${esc(item.date)}">${date}</time>
+      <span class="recent-amount ${income ? 'positive' : ''}">${hideValues ? '' : income ? '+ ' : '− '}${dashboardMoney(item.amount)}
+        ${item.status === 'Agendado' ? '<small class="warning">Agendado</small>' : ''}</span>${icon('chevron')}
+    </button></li>`;
+  });
   return `<section class="panel recent-panel">
-    ${panelHeading('Lançamentos recentes', 'Do período selecionado', '<a class="text-link" href="#lancamentos">Ver extrato</a>')}
-    ${latest.length ? `<ul class="recent-list">${latest.map(item => `<li><span class="transaction-icon ${item.type === 'Receita' ? 'positive' : 'expense'}">${icon(item.type === 'Receita' ? 'in' : 'out')}</span><div class="recent-title"><strong>${esc(item.description)}</strong><small>${esc(item.category)} · ${M.dateLabel(item.date).slice(0, 5)}</small></div><span class="recent-amount"><strong class="${item.type === 'Receita' ? 'positive' : ''}">${item.type === 'Receita' ? '+' : '−'}${money(item.amount)}</strong><small>${esc(transactionStatusLabel(item))}</small></span></li>`).join('')}</ul>` :
-    empty('Sem lançamentos no período', 'Use Nova entrada ou Nova saída para começar.')}
+    ${panelHeading('Lançamentos recentes', '', `<a class="all-link" href="#lancamentos">Ver todos${icon('chevron')}</a>`)}
+    ${rows.length ? `<ul class="recent-list">${rows.join('')}</ul>` : empty('Sem lançamentos no período', 'Use Nova entrada ou Nova saída para começar.')}
   </section>`;
 }
+
 function transactionActions() {
   return `<div class="transaction-actions" role="group" aria-label="Registrar lançamento">
     ${button('Nova entrada', 'in', 'data-action="new-transaction" data-type="Receita"', 'primary')}
@@ -331,33 +356,37 @@ function transactionActions() {
 function dashboard() {
   const records = periodTransactions();
   const { income, expense, balance, rate } = M.totals(records);
-  const previous = period.month === 1 ? { year: period.year - 1, month: 12 } :
-    period.month ? { ...period, month: period.month - 1 } : { year: period.year - 1, month: 0 };
-  const baseline = M.totals(periodTransactions(previous));
-  const budget = budgetItems(records);
-  const comparisonLabel = period.month ? 'vs. mês anterior' : 'vs. ano anterior';
-  const card = (label, value, symbol, tone, delta, fallback, featured) => kpi(label, value, symbol, tone, delta, delta ? comparisonLabel : fallback, featured);
-  const warnings = budget.filter(item => item.pct > 100).length;
-  return heading('Visão geral', 'Acompanhe suas finanças e veja para onde vai seu dinheiro.',
-    periodControl() + transactionActions()) +
-    `<div class="kpi-grid">
-    ${card('Total de entradas', money(income), 'in', 'positive', comparison(income, baseline.income), 'Valores recebidos no período')}
-    ${card('Total de saídas', money(expense), 'out', 'expense', comparison(expense, baseline.expense, false, true), 'Despesas pagas')}
-    ${card('Saldo líquido', money(balance), 'wallet', balance < 0 ? 'negative' : 'positive', comparison(balance, baseline.balance), 'Entradas menos saídas', true)}
-    ${card('Taxa de poupança', rate == null ? '—' : M.percent(rate), 'percent', 'violet', comparison(rate, baseline.rate, true), rate == null ? 'Sem entradas recebidas' : 'Percentual da receita guardado')}
+  const warnings = budgetItems(records).filter(item => item.pct > 100).length;
+  const indicator = (label, value, symbol) => `<div class="summary-line">
+    <span>${icon(symbol)}${label}</span><strong>${dashboardMoney(value)}</strong></div>`;
+  const hint = rate == null ? 'Sem entradas recebidas neste período.' : rate < 0 ?
+    'As saídas superaram as entradas.' : `Você guardou ${money(Math.round(rate * 100)).replace(/,00$/, '')} a cada R$ 100 recebidos.`;
+  return `<div class="overview">
+    <div class="overview-header">
+      <h1>Visão geral</h1>
+      ${periodControl()}${transactionActions()}
     </div>
-    <div class="charts-row">${yearChart()}</div>
-    <div class="dashboard-grid lower-row">
-      <section class="panel budget-panel">
-        ${panelHeading('Orçado vs. realizado', period.month ? 'Despesas pagas em relação aos tetos mensais' : 'Despesas pagas em relação a 12 tetos mensais', '<a class="text-link" href="#orcamento">Ver orçamento</a>')}
-        ${warnings ? `<p class="notice warning">${icon('alert')}${warnings === 1 ? '1 categoria acima do limite' : warnings + ' categorias acima do limite'}</p>` : ''}
-        ${budget.length ? `<div class="budget-lines">${budget.slice(0, 3).map(budgetLine).join('')}</div>` :
-          empty('Nenhum orçamento definido', 'Configure um limite mensal por categoria.', 'target')}
-        ${goalSummary(balance, true)}
-      </section>
-      ${donutChart(records, expense)}
-    </div>
-    ${recentPanel(records)}`;
+    <section class="panel balance-panel">
+      <div class="balance-title">
+        <h2>Saldo do ${period.month ? 'mês' : 'ano'}</h2>
+        ${iconButton(hideValues ? 'Mostrar valores' : 'Ocultar valores', hideValues ? 'eyeOff' : 'eye', 'data-action="visibility"')}
+        <select aria-label="Ano do gráfico" class="chart-year">${options(periodYears(), period.year)}</select>
+      </div>
+      <div class="balance-total"><strong>${dashboardMoney(balance)}</strong>${balanceChange(balance)}</div>
+      ${yearChart()}
+    </section>
+    <section class="panel overview-summary">
+      <h2>Resumo do ${period.month ? 'mês' : 'ano'}</h2>
+      <div class="summary-lines">${indicator('Entradas', income, 'in')}${indicator('Saídas', expense, 'out')}</div>
+      <div class="saving-rate">
+        <div>Taxa de poupança<strong class="${rate < 0 ? 'negative' : 'positive'}">${hideValues || rate == null ? '—' : M.percent(rate)}</strong></div>
+        <div class="progress"><span style="--progress:${hideValues ? 0 : Math.max(0, Math.min(100, rate))}%"></span></div>
+        <p>${hideValues ? 'Valores ocultos' : hint}</p>
+      </div>
+    </section>
+    ${recentPanel(records)}${donutChart(records, expense)}
+    ${warnings ? `<a href="#orcamento" class="notice warning">${icon('alert')}${warnings === 1 ? '1 categoria acima do limite' : warnings + ' categorias acima do limite'} · Ver orçamento</a>` : ''}
+  </div>`;
 }
 
 function lancamentos() {
@@ -537,16 +566,17 @@ function selectField(label, name, items, value, required = true) {
 function amountField(value, label = 'Valor (R$)') {
   return field(label, 'amount', currencyInputValue(value), { placeholder: '0,00', extra: 'inputmode="decimal" maxlength="18"' });
 }
-function openDialog({ title, description = '', body = '', submitLabel = 'Salvar', submit, danger = false }) {
+function openDialog({ title, description = '', body = '', submitLabel = 'Salvar', submit, danger = false, transaction = false }) {
+  dialog.className = transaction ? 'transaction-dialog' : '';
   activeForm = submit;
   dialog.innerHTML = `<form>
     <div class="modal-header"><div><h2 id="dialog-title">${title}</h2>${description ? `<p>${description}</p>` : ''}</div>${iconButton('Fechar', 'close', 'data-action="close"')}</div>
     ${body ? `<div class="form-grid">${body}</div>` : ''}
     <p class="form-error" role="alert" hidden></p>
-    <div class="modal-footer">${button('Cancelar', '', 'data-action="close"')}<button type="submit" class="button ${danger ? 'danger' : 'primary'}">${submitLabel}</button></div>
+    <div class="modal-footer">${button('Cancelar', '', 'data-action="close"')}<button type="submit" class="button ${danger ? 'danger' : 'primary'}">${transaction ? icon('check') : ''}<span>${submitLabel}</span></button></div>
   </form>`;
   if (!dialog.open) dialog.showModal();
-  const firstField = dialog.querySelector('input:not([type="hidden"]), select') ?? dialog.querySelector('.modal-footer [data-action="close"]');
+  const firstField = dialog.querySelector('input:not([type="hidden"], [type="radio"]), select') ?? dialog.querySelector('.modal-footer [data-action="close"]');
   firstField?.focus();
 }
 function chooseFormDate() {
@@ -561,31 +591,45 @@ function transactionForm(item, type = item?.type ?? 'Despesa') {
     return;
   }
   const isIncome = type === 'Receita';
-  const label = isIncome ? 'entrada' : 'saída';
-  const category = item?.category ?? (isIncome && categories.includes('Salário') ? 'Salário' : undefined);
-  const statusOptions = item ? [['Pago', 'Confirmado'], ['Agendado', 'Agendado']]
-    : isIncome ? Object.entries(incomeStatusLabels) : ['Pago', 'Agendado'];
-  const dateLabel = item ? 'Data' : isIncome ? 'Data do recebimento' : 'Data do pagamento';
+  const category = item?.category ?? (isIncome && categories.includes('Salário') ? 'Salário' : categories[0]);
+  const typeChoice = (value, symbol) => `<label>
+    <input type="radio" name="type" value="${value}" ${type === value ? 'checked' : ''}>
+    <span>${icon(symbol)}${transactionTypeLabels[value]}</span></label>`;
+  const select = (label, name, list, symbol) => `<label>
+    <span>${label}</span><span class="select-input">${icon(symbol)}
+      <select required name="${name}">${options(list, name === 'category' ? category : item?.[name])}</select>
+    </span></label>`;
+
   openDialog({
-    title: item ? 'Editar lançamento' : 'Nova ' + label,
-    description: !item && isIncome ? 'Quando marcada como Recebido, esta entrada soma no total do mês da data informada.' : '',
-    submitLabel: item ? 'Salvar' : 'Salvar ' + label,
-    body: field('Descrição', 'description', item?.description, { placeholder: isIncome ? 'Ex.: Salário do mês' : 'Ex.: Mercado da semana', wide: true, extra: 'maxlength="120"' }) +
-      amountField(item?.amount) +
-      field(dateLabel, 'date', item?.date ?? chooseFormDate(), { type: 'date', extra: 'min="1900-01-01" max="9999-12-31"' }) +
-      (item ? selectField('Tipo', 'type', Object.entries(transactionTypeLabels), type) : '') +
-      selectField('Categoria', 'category', isIncome && !item ? [['', 'Selecione uma categoria'], ...categories] : categories, category) +
-      selectField('Status', 'status', statusOptions, item?.status) +
-      selectField(isIncome && !item ? 'Conta de destino' : 'Cartão ou conta', 'account', accounts, item?.account) +
-      selectField(isIncome && !item ? 'Forma de recebimento' : 'Forma de pagamento', 'method', methods, item?.method) +
-      selectField('Subcategoria (opcional)', 'subcategory', [['', 'Sem subcategoria'], ...subcategories], item?.subcategory, false),
+    title: item ? 'Editar lançamento' : 'Novo lançamento',
+    transaction: true,
+    body: `<div class="type-switch span-two" role="radiogroup" aria-label="Tipo de lançamento">
+        ${typeChoice('Receita', 'in')}${typeChoice('Despesa', 'out')}
+      </div>
+      <label class="amount-input span-two"><span></span>
+        <span><b>R$</b><input name="amount" required inputmode="decimal" maxlength="18" placeholder="0,00" value="${currencyInputValue(item?.amount)}"></span>
+      </label>
+      ${field('Descrição', 'description', item?.description, { wide: true, extra: 'maxlength="120"' })}
+      ${select('Categoria', 'category', categories, 'tag')}
+      ${field('Data', 'date', item?.date ?? chooseFormDate(), { type: 'date', extra: 'min="1900-01-01" max="9999-12-31"' })}
+      ${select('Conta', 'account', accounts, 'wallet')}
+      ${select('Pagamento', 'method', methods, 'credit')}
+      <details class="span-two optional-category" ${item?.subcategory ? 'open' : ''}>
+        <summary>${icon('plus')}Adicionar subcategoria</summary>
+        ${selectField('Subcategoria (opcional)', 'subcategory', [['', 'Sem subcategoria'], ...subcategories], item?.subcategory, false)}
+      </details>
+      <label class="payment-switch span-two">
+        <span><strong></strong><small></small></span>
+        <input type="checkbox" role="switch" name="status" value="Pago" ${item?.status === 'Agendado' ? '' : 'checked'}>
+      </label>`,
     submit(values) {
       const amount = M.toCents(values.amount);
       if (!values.description.trim() || !amount) return 'Digite uma descrição e um valor maior que zero.';
-      const nextItem = { ...item, ...values, type: values.type ?? type, description: values.description.trim(), amount, id: item?.id ?? M.uid() };
-      const transactions = item ? data.transactions.map(entry => entry.id === item.id ? nextItem : entry) : [...data.transactions, nextItem];
-      const feedback = item ? 'Lançamento atualizado.' : isIncome ? (nextItem.status === 'Pago' ? 'Entrada registrada.' : 'Entrada agendada.') : 'Saída registrada.';
-      return update({ ...data, transactions }, feedback, () => {
+      const nextItem = { ...item, ...values, status: values.status || 'Agendado', id: item?.id ?? M.uid(), description: values.description.trim(), amount };
+      const transactions = item ? data.transactions.map(t => t.id === item.id ? nextItem : t) : [...data.transactions, nextItem];
+      const label = transactionTypeLabels[nextItem.type];
+      const message = item ? 'Lançamento atualizado.' : label + (nextItem.status === 'Pago' ? ' registrada.' : ' agendada.');
+      return update({ ...data, transactions }, message, () => {
         if (!M.matchesPeriod(nextItem, period)) {
           const [year, month] = nextItem.date.split('-').map(Number);
           period = { year, month };
@@ -593,7 +637,32 @@ function transactionForm(item, type = item?.type ?? 'Despesa') {
       });
     }
   });
+  const form = dialog.querySelector('form');
+  const fields = form.elements;
+  const refresh = () => {
+    const income = fields.type.value === 'Receita';
+    const action = income ? 'entrada' : 'saída';
+    const month = M.months[Number(fields.date.value.slice(5, 7)) - 1];
+    form.querySelector('.amount-input > span').textContent = 'Valor da ' + action;
+    fields.description.placeholder = income ? 'Ex.: Salário do mês' : 'Ex.: Mercado da semana';
+    fields.account.closest('label').firstElementChild.textContent = income ? 'Conta de destino' : 'Cartão ou conta';
+    fields.method.closest('label').firstElementChild.textContent = income ? 'Recebimento' : 'Pagamento';
+    form.querySelector('.payment-switch strong').textContent = income ? 'Já recebi este valor' : 'Já paguei esta despesa';
+    form.querySelector('.payment-switch small').textContent = fields.status.checked
+      ? 'Incluído no saldo' + (month ? ' de ' + month.toLowerCase() : '') + '.'
+      : 'Agendado. Não altera o saldo atual.';
+    form.querySelector('[type=submit] span').textContent = item ? 'Salvar alterações' : 'Salvar ' + action;
+  };
+  form.addEventListener('change', event => {
+    if (event.target.name === 'type' && !item) {
+      if (fields.type.value === 'Receita' && fields.category.value === categories[0] && categories.includes('Salário')) fields.category.value = 'Salário';
+      else if (fields.type.value === 'Despesa' && fields.category.value === 'Salário') fields.category.value = categories[0];
+    }
+    refresh();
+  });
+  refresh();
 }
+
 function budgetForm(item) {
   const categories = data.settings.categories.filter(category => category === item?.category || !data.budgets.some(budget => budget.category === category));
   if (!categories.length) {
@@ -741,7 +810,7 @@ function renderSearchResults() {
     <button type="button" class="quick-search-result" data-search-transaction="${esc(item.id)}">
       ${icon(item.type === 'Receita' ? 'in' : 'out')}
       <span><strong>${esc(item.description)}</strong><small>${esc(item.category)} · ${M.dateLabel(item.date)}</small></span>
-      <span class="quick-search-amount">${money(item.amount)}</span>
+      <span class="quick-search-amount">${dashboardMoney(item.amount)}</span>
     </button>`).join(''));
 
   const count = pages.length + transactions.length;
@@ -779,6 +848,12 @@ searchDialog.addEventListener('click', event => {
   if (result) openSearchResult(result);
 });
 searchDialog.addEventListener('keydown', event => {
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    event.stopPropagation();
+    searchDialog.close();
+    return;
+  }
   const results = [...searchResults.querySelectorAll('.quick-search-result')];
   if (event.key === 'Enter' && event.target === searchInput && results.length) {
     event.preventDefault();
@@ -798,6 +873,7 @@ document.addEventListener('click', async event => {
   const link = event.target.closest('a[href^="#"]:not(.skip)');
   if (link && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
     event.preventDefault();
+    if (dialog.open) dialog.close();
     go(link.hash.slice(1));
     return;
   }
@@ -821,9 +897,17 @@ document.addEventListener('click', async event => {
       target.disabled = false;
       break;
     case 'mobile':
-      mobileOpen = !mobileOpen;
+      dialog.className = 'account-menu';
+      dialog.innerHTML = `<div class="modal-header"><h2 id="dialog-title">Minha conta</h2>${iconButton('Fechar', 'close', 'data-action="close"')}</div>
+        <p>${esc(account.user.email)}</p>
+        ${nav.slice(3).map(([key, label, symbol]) => `<a class="nav-link" href="#${key}">${icon(symbol)}${label}</a>`).join('')}
+        ${button('Sair', 'logout', 'data-action="signout"')}`;
+      dialog.showModal();
+      break;
+    case 'visibility':
+      hideValues = !hideValues;
       render();
-      $('#topbar [data-action="mobile"]').focus();
+      $('[data-action="visibility"]').focus({ preventScroll: true });
       break;
     case 'period-apply':
       period = { year: Number($('[data-period="year"]').value), month: Number($('[data-period="month"]').value) };
@@ -863,6 +947,11 @@ document.addEventListener('input', event => {
   $('#transaction-results').innerHTML = transactionTable();
 });
 document.addEventListener('change', event => {
+  if (event.target.matches('.chart-year')) {
+    period = { ...period, year: Number(event.target.value) };
+    render();
+    $('.chart-year').focus();
+  }
   const key = event.target.dataset.filter;
   if (key && key !== 'search') {
     filters[key] = event.target.value;
@@ -913,19 +1002,18 @@ SaldoAuth.start({
     render(true);
   },
   onClear() {
-    chartResize.disconnect();
     if (account && location.hash) history.replaceState(null, '', location.pathname + location.search);
     account = data = activeForm = route = undefined;
     period = { year: currentYear, month: currentMonth };
     filters = { search: '', type: '', status: '', category: '' };
-    mobileOpen = false;
+    hideValues = false;
     shell.hidden = skip.hidden = true;
     if (searchDialog.open) searchDialog.close();
     searchInput.value = '';
     searchResults.replaceChildren();
     $('#panel-search-status').textContent = '';
     if (dialog.open) dialog.close();
-    for (const element of [main, dialog, $('#sidebar'), $('#topbar'), $('#toast')]) element.replaceChildren();
+    for (const element of [main, dialog, $('#sidebar'), $('#topbar'), $('.bottom-nav'), $('#toast')]) element.replaceChildren();
     $('#toast').hidden = true;
     clearTimeout(toastTimer);
   }
