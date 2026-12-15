@@ -8,30 +8,28 @@
   <meta name="description" content="Controle suas receitas, despesas, orçamentos e assinaturas.">
   <title>Accounts | Finanças pessoais</title>
   <link rel="icon" href="marca-matheus.png" type="image/png">
-  <link rel="stylesheet" href="styles.css?v=3">
-  <link rel="stylesheet" href="grafite.css?v=3">
-  <script src="auth.js?v=5" defer></script>
+  <link rel="stylesheet" href="styles.css?v=4">
+  <link rel="stylesheet" href="grafite.css?v=4">
+  <script src="auth.js?v=6" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.102.0/dist/umd/supabase.js" integrity="sha384-poKfwTwdwtKSNytBl3naRZbL6oWsW0sXebHBBcIdv25HCh9elYfWO0B7QjfL8yZq" crossorigin="anonymous" defer></script>
   <script src="supabase-config.js?v=3" defer></script>
-  <script src="finance.js?v=3" defer></script>
+  <script src="finance.js?v=4" defer></script>
   <script src="account-store.js?v=3" defer></script>
-  <script src="app.js?v=6" defer></script>
+  <script src="app.js?v=7" defer></script>
 </head>
 <body>
   <main id="access" class="access" aria-label="Acesso ao Accounts">
     <div class="access-layout">
       <div class="access-brand">
         <div class="brand">
-          <img class="personal-mark" src="marca-matheus.png" alt="" width="46" height="40">
-          <span><strong>Accounts</strong><small>Finanças pessoais</small></span>
+          <img src="marca.svg" alt="" width="48" height="30">
+          <strong>Accounts</strong>
         </div>
         <div class="access-intro">
-          <p>Seu dinheiro, com mais clareza.</p>
+          <p>Seu dinheiro,<br><em>com mais clareza.</em></p>
           <span>Acompanhe suas receitas, despesas e metas em um só lugar.</span>
         </div>
-        <div class="access-chart" aria-hidden="true">
-          <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
-        </div>
+        <div class="access-chart" aria-hidden="true"></div>
       </div>
       <section id="access-panel" class="access-panel">
         <p role="status">Carregando o Accounts…</p>
@@ -45,6 +43,7 @@
     <div class="workspace">
       <header id="topbar" class="topbar"></header>
       <main id="main" tabindex="-1"></main>
+      <nav class="bottom-nav" aria-label="Navegação do celular"></nav>
     </div>
   </div>
   <dialog id="dialog" aria-labelledby="dialog-title"></dialog>

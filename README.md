@@ -2,7 +2,9 @@
 
 Site de finanças pessoais em português. O acesso usa uma conta com e-mail e senha. Os lançamentos, orçamentos, metas, recorrências e configurações ficam vinculados à conta no Supabase.
 
-Na visão geral, selecione um mês no gráfico para atualizar os indicadores. Use **Ctrl+K** ou **⌘K** para buscar páginas e lançamentos. O botão no topo da barra lateral recolhe e expande o menu.
+Na visão geral, selecione um mês no gráfico para atualizar os indicadores. O ícone de olho oculta os valores na visão geral e na busca. Toque em um lançamento recente para editá-lo. Ao cadastrar uma entrada ou saída, desative a confirmação de recebimento ou pagamento para agendar o lançamento sem alterar o saldo.
+
+No computador, use **Ctrl+K** ou **⌘K** para buscar páginas e lançamentos. O botão no topo da barra lateral recolhe e expande o menu. No celular, use a lupa para buscar e abra **Mais** para acessar recorrências, configurações e a opção de sair da conta.
 
 ## Rodar localmente
 
@@ -33,7 +35,7 @@ Se você já usava o Saldo, abra o app no mesmo navegador e endereço usados ant
 
 Execute `node --test tests/account-store.test.cjs` para verificar as consultas por conta e o tratamento de gravações concorrentes.
 
-Para testar o acesso, mantenha o servidor local na porta 3000 e execute os comandos abaixo em outro terminal com Node.js 22 ou superior. Os testes usam Chromium e Playwright com sessões fictícias e respostas simuladas do Supabase.
+Para testar o acesso, o painel, os lançamentos e a navegação móvel, mantenha o servidor local na porta 3000 e execute os comandos abaixo em outro terminal com Node.js 22 ou superior. Os testes usam Chromium e Playwright com sessões fictícias e respostas simuladas do Supabase.
 
 ```bash
 npm install --no-save --package-lock=false playwright@1.62.1

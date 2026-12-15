@@ -4,7 +4,7 @@ const SaldoAuth = (() => {
   const access = document.querySelector('#access');
   const panel = document.querySelector('#access-panel');
   const modes = {
-    login: { title: 'Entrar no Accounts', description: 'Acesse sua conta para ver suas finanças.', action: 'Entrar' },
+    login: { title: 'Entrar no Accounts', description: 'Use seu e-mail e senha para continuar.', action: 'Entrar' },
     signup: { title: 'Criar sua conta', description: 'Use seu e-mail e escolha uma senha para começar.', action: 'Criar conta' },
     recovery: { title: 'Recuperar acesso', description: 'Enviaremos um link para você redefinir a senha.', action: 'Enviar link' },
     reset: { title: 'Definir nova senha', description: 'Escolha uma nova senha para a sua conta.', action: 'Salvar nova senha' }
@@ -73,12 +73,19 @@ const SaldoAuth = (() => {
     access.hidden = false;
     const { title, description, action } = modes[mode];
     const emailField = mode === 'reset' ? '' : `<label>E-mail
-      <input type="email" name="email" autocomplete="username" maxlength="254" required placeholder="voce@exemplo.com">
+      <span class="access-input">${icon('mail')}
+        <input type="email" name="email" autocomplete="username" maxlength="254" required placeholder="voce@exemplo.com">
+      </span>
     </label>`;
-    const passwordField = mode === 'recovery' ? '' : `<label>${mode === 'reset' ? 'Nova senha' : 'Senha'}
-      <input type="password" name="password" autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}"
-        ${mode === 'login' ? '' : 'minlength="8" aria-describedby="password-hint"'} required>
-    </label>`;
+    const passwordField = mode === 'recovery' ? '' : `<div class="access-password">
+      <label for="access-password">${mode === 'reset' ? 'Nova senha' : 'Senha'}</label>
+      ${mode === 'login' ? '<button class="access-link access-forgot" data-access="recovery" type="button">Esqueci minha senha</button>' : ''}
+      <div class="access-input">${icon('lock')}
+        <input id="access-password" type="password" name="password" autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}"
+          ${mode === 'login' ? '' : 'minlength="8" aria-describedby="password-hint"'} required placeholder="••••••••••">
+        <button type="button" class="icon-button" data-access="reveal" aria-label="Mostrar senha">${icon('eye')}</button>
+      </div>
+    </div>`;
     const passwordHint = mode === 'signup' || mode === 'reset' ? '<p id="password-hint" class="access-hint">Use pelo menos 8 caracteres.</p>' : '';
     const footer = mode === 'login'
       ? '<span>Ainda não tem conta?</span> <button class="access-link" data-access="signup" type="button">Criar conta</button>'
@@ -87,7 +94,6 @@ const SaldoAuth = (() => {
     panel.innerHTML = `<h1 tabindex="-1">${title}</h1><p class="access-description">${description}</p>
       <form class="access-form" method="post">
         ${emailField}${passwordField}${passwordHint}
-        ${mode === 'login' ? '<button class="access-link access-forgot" data-access="recovery" type="button">Esqueci minha senha</button>' : ''}
         <p id="access-status" class="access-status" role="status" hidden></p>
         <button class="button primary access-submit" type="submit">${action}</button>
       </form>
@@ -188,7 +194,14 @@ const SaldoAuth = (() => {
   panel.addEventListener('click', async event => {
     const action = event.target.closest('[data-access]')?.dataset.access;
     if (!action || pending) return;
-    if (action === 'reload') {
+    if (action === 'reveal') {
+      const input = panel.querySelector('#access-password');
+      const visible = input.type === 'password';
+      input.type = visible ? 'text' : 'password';
+      const toggle = panel.querySelector('[data-access="reveal"]');
+      toggle.setAttribute('aria-label', visible ? 'Ocultar senha' : 'Mostrar senha');
+      toggle.innerHTML = icon(visible ? 'eyeOff' : 'eye');
+    } else if (action === 'reload') {
       location.reload();
     } else if (action === 'retry') {
       await loadDashboard(activeUser);
